@@ -53,11 +53,16 @@ public class FaderWidget extends AbstractWidget {
         this.dragging = false;
     }
 
+    public int getValue() {
+        return value;
+    }
+
     public boolean isDragging() {
         return dragging;
     }
     public int calculateNewValue(double mouseY){
-        return (int) (((this.height - (mouseY - this.getY())) / this.height) * 255f);
+        int raw = (int) (((this.height - (mouseY - this.getY())) / this.height) * 255f);
+        return Math.max(0, Math.min(255, raw));
     }
 
     public int updateValue(double mouseY){

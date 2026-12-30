@@ -2,9 +2,7 @@ package dev.imabad.theatrical.blocks.interfaces;
 
 import dev.architectury.networking.NetworkManager;
 import dev.imabad.theatrical.TheatricalScreen;
-import dev.imabad.theatrical.blockentities.control.BasicLightingDeskBlockEntity;
 import dev.imabad.theatrical.blockentities.interfaces.RedstoneInterfaceBlockEntity;
-import dev.imabad.theatrical.blockentities.light.BaseDMXConsumerLightBlockEntity;
 import dev.imabad.theatrical.blocks.Blocks;
 import dev.imabad.theatrical.items.ConfigurationCardData;
 import dev.imabad.theatrical.items.DataComponents;
@@ -15,12 +13,12 @@ import dev.imabad.theatrical.net.OpenScreen;
 import dev.imabad.theatrical.util.UUIDUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockGetter;
@@ -52,6 +50,17 @@ public class RedstoneInterfaceBlock  extends Block implements EntityBlock {
     }
 
     @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide && level.getServer() != null && placer instanceof ServerPlayer player) {
+            if (level.getBlockEntity(pos) instanceof RedstoneInterfaceBlockEntity be) {
+                be.setNetworkId(TheatricalNetworkData.getInstance(level.getServer().overworld())
+                        .getDefaultNetworkForPlayer(player).id());
+            }
+        }
+    }
+
+    @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
         if(!level.isClientSide()) {
             BlockEntity be = level.getBlockEntity(pos);
@@ -78,8 +87,10 @@ public class RedstoneInterfaceBlock  extends Block implements EntityBlock {
                             itemInHand.set(DataComponents.CONFIGURATION_CARD_DATA.get(), data);
                         }
                         TheatricalNetworkData instance = TheatricalNetworkData.getInstance(level.getServer().overworld());
+                        TheatricalNetwork configuredNet = instance.getNetwork(redstoneInterfaceBlockEntity.getNetworkId());
+                        String netName = configuredNet != null ? configuredNet.name() : "Unknown";
                         player.sendSystemMessage(Component.translatable("item.configurationcard.success",
-                                instance.getNetwork(redstoneInterfaceBlockEntity.getNetworkId()).name(),
+                                netName,
                                 Integer.toString(redstoneInterfaceBlockEntity.getUniverse()),
                                 Integer.toString(redstoneInterfaceBlockEntity.getChannelStart()),
                                 Integer.toString(data.dmxAddress())));
@@ -94,11 +105,13 @@ public class RedstoneInterfaceBlock  extends Block implements EntityBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if(!level.isClientSide){
-            RedstoneInterfaceBlockEntity be = (RedstoneInterfaceBlockEntity) level.getBlockEntity(pos);
-            if(be.getNetworkId() != UUIDUtil.NULL){
+        if (!level.isClientSide) {
+            if (!(level.getBlockEntity(pos) instanceof RedstoneInterfaceBlockEntity be)) {
+                return InteractionResult.PASS;
+            }
+            if (be.getNetworkId() != null && !UUIDUtil.NULL.equals(be.getNetworkId())) {
                 TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(be.getNetworkId());
-                if(network != null && !network.members().isMember(player.getUUID())) {
+                if (network != null && !network.members().isMember(player.getUUID())) {
                     return InteractionResult.FAIL;
                 }
             }

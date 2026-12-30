@@ -19,6 +19,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
@@ -36,7 +37,8 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
     protected int pan, tilt, focus, intensity, red, green, blue = 0;
     protected int prevTilt, prevPan, prevFocus, prevIntensity, prevRed, prevGreen, prevBlue, prevColour = 0;
     protected float prevSpread = 0;
-    private long tickTimer = 0;
+    private boolean hasLoadedOnce = false;
+    private LightCollisionContext cachedCollisionContext;
     private BlockPos emissionBlock, prevEmissionBlock;
     private int prevLuminance;
     /**
@@ -65,7 +67,6 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
         compoundTag.putInt("pan", this.pan);
         compoundTag.putInt("tilt", this.tilt);
         compoundTag.putInt("focus", this.focus);
-        compoundTag.putLong("timer", tickTimer);
         compoundTag.putDouble("distance", distance);
         compoundTag.putInt("intensity", intensity);
         compoundTag.putInt("prevIntensity", prevIntensity);
@@ -79,14 +80,26 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
 
     @Override
     public void read(CompoundTag compoundTag) {
-        pan = compoundTag.getInt("pan");
-        tilt = compoundTag.getInt("tilt");
-        focus = compoundTag.getInt("focus");
-        prevPan = pan;
-        prevTilt = tilt;
-        prevFocus = focus;
-        tickTimer = compoundTag.getLong("timer");
-        distance = compoundTag.getDouble("distance");
+        int newPan = compoundTag.getInt("pan");
+        int newTilt = compoundTag.getInt("tilt");
+        int newFocus = compoundTag.getInt("focus");
+        if (!hasLoadedOnce) {
+            prevPan = newPan;
+            prevTilt = newTilt;
+            prevFocus = newFocus;
+            distance = compoundTag.getDouble("distance");
+            hasLoadedOnce = true;
+        } else {
+            prevPan = pan;
+            prevTilt = tilt;
+            prevFocus = focus;
+            if (level == null || !level.isClientSide()) {
+                distance = compoundTag.getDouble("distance");
+            }
+        }
+        pan = newPan;
+        tilt = newTilt;
+        focus = newFocus;
         intensity = compoundTag.getInt("intensity");
         prevIntensity = compoundTag.getInt("prevIntensity");
         red = compoundTag.getInt("red");
@@ -193,23 +206,16 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
 
     public static <T extends BlockEntity> void tick(Level level, BlockPos pos, BlockState state, T be) {
         BaseLightBlockEntity tile = (BaseLightBlockEntity) be;
-//        if(!level.isClientSide){
-            tile.tickTimer++;
-            if(tile.tickTimer >= 5){
-//                if(tile.storePrev()){
-//                    level.sendBlockUpdated(pos, state, state, Block.UPDATE_CLIENTS);
-//                }
-
-                tile.tickTimer = 0;
-            }
-            if(tile.shouldTrace()){
+        tile.tick();
+        if (level.isClientSide()) {
+            if (tile.shouldTrace()) {
                 tile.rayTraceIfNeeded();
             } else {
                 // Dark: mark the cached trace stale so the beam is recomputed the moment the fixture lights up again,
                 // rather than reusing the endpoint from before it went dark.
                 tile.invalidateRayTrace();
             }
-            if (level.isClientSide() && LightManager.shouldUpdateDynamicLight()) {
+            if (LightManager.shouldUpdateDynamicLight()) {
                 if (tile.isRemoved()) {
                     tile.setLightEnabled(false);
                 } else {
@@ -217,9 +223,10 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
                     LightManager.updateTracking(tile);
                 }
             }
-//        } else {
-//        }
+        }
     }
+
+    public void tick() {}
 
     public int getPan() {
         return pan;
@@ -422,7 +429,10 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
         double distance = getMaxLightDistance();
         Vec3 vec3 = getBlockPos().getCenter();
         Vec3 vec33 = vec3.add(viewVector.x * distance, viewVector.y * distance, viewVector.z * distance);
-        ClipContext context = new ClipContext(vec3, vec33, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, new LightCollisionContext(getBlockPos()));
+        if (cachedCollisionContext == null) {
+            cachedCollisionContext = new LightCollisionContext(getBlockPos());
+        }
+        ClipContext context = new ClipContext(vec3, vec33, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, cachedCollisionContext);
         BlockHitResult result = this.level.clip(context);
         BlockPos lightPos = result.getBlockPos();
         if (result.getType() != HitResult.Type.MISS && !result.isInside()) {
@@ -431,20 +441,30 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
                 lightPos = result.getBlockPos().relative(result.getDirection(), 1);
             }
         }
-        distance = new Vec3(lightPos.getX(), lightPos.getY(), lightPos.getZ()).distanceTo(new Vec3(getBlockPos().getX(), getBlockPos().getY(), getBlockPos().getZ()));
-        emissionBlock = lightPos;
-        cachedLightPos = null;
+        if (!lightPos.equals(emissionBlock)) {
+            emissionBlock = lightPos;
+            cachedLightPos = null;
+        }
         return distance;
     }
 
     @Override
     public void setRemoved() {
-        if(emissionBlock != null){
-            this.setLightEnabled(false);
+        if (emissionBlock != null) {
+            if (level != null && level.isClientSide()) {
+                this.setLightEnabled(false);
+            }
             emissionBlock = null;
             cachedLightPos = null;
         }
         super.setRemoved();
+    }
+
+    public void markAsDirty() {
+        setChanged();
+        if (level != null && !level.isClientSide()) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     public void setTilt(int tilt){

@@ -11,15 +11,14 @@ import dev.imabad.theatrical.net.OpenScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.HorizontalDirectionalBlock;
 import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityTicker;
@@ -70,7 +69,7 @@ public class LEDPanelBlock extends BaseLightBlock {
     @Override
     public BlockState getStateForPlacement(BlockPlaceContext blockPlaceContext) {
         return super.getStateForPlacement(blockPlaceContext).setValue(HANGING,
-                blockPlaceContext.getClickedFace().getAxis() == Direction.Axis.Y ||
+                blockPlaceContext.getClickedFace() == Direction.DOWN ||
                         isHanging(blockPlaceContext.getLevel(), blockPlaceContext.getClickedPos()));
     }
 
@@ -114,18 +113,27 @@ public class LEDPanelBlock extends BaseLightBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if (level.isClientSide) {
-            if (player.isCrouching()) {
+        if (player.isCrouching()) {
+            if (level.isClientSide) {
                 if (TheatricalClient.DEBUG_BLOCKS.contains(pos)) {
                     TheatricalClient.DEBUG_BLOCKS.remove(pos);
                 } else {
                     TheatricalClient.DEBUG_BLOCKS.add(pos);
                 }
-                return InteractionResult.SUCCESS;
             }
-        } else {
+            return InteractionResult.SUCCESS;
+        }
+        if (!level.isClientSide) {
             NetworkManager.sendToPlayer((ServerPlayer) player, new OpenScreen(pos, TheatricalScreen.GENERIC_DMX));
         }
         return InteractionResult.SUCCESS;
+    }
+
+    @Override
+    public void destroy(LevelAccessor level, BlockPos pos, BlockState state) {
+        if (level.isClientSide()) {
+            TheatricalClient.DEBUG_BLOCKS.remove(pos);
+        }
+        super.destroy(level, pos, state);
     }
 }

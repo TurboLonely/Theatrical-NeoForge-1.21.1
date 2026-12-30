@@ -3,6 +3,7 @@ package dev.imabad.theatrical.lighting;
 import dev.imabad.theatrical.api.DynamicLightProvider;
 import dev.imabad.theatrical.blockentities.light.BaseLightBlockEntity;
 import dev.imabad.theatrical.config.TheatricalConfig;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -14,35 +15,32 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /**
  * This is heavily inspired by the system implemented in Ars-Nouvaeu found <a href="https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/common/light/">here</a>
  * This code is taken from LambDynamicLights, an MIT fabric mod: <a href="https://github.com/LambdAurora/LambDynamicLights">Github Link</a>
- *
  */
 public class LightManager {
+    private static final Long2ObjectOpenHashMap<DynamicLightProvider[]> EMPTY_SNAPSHOT = new Long2ObjectOpenHashMap<>(0);
+
     private final static Set<DynamicLightProvider> dynamicLightSources = new HashSet<>();
     private final static ReentrantReadWriteLock lightSourcesLock = new ReentrantReadWriteLock();
     /**
-     * Light sources bucketed by 16x16x16 section. {@link #getDynamicLightLevel(BlockPos)} runs for every block face
-     * during chunk meshing, so a flat scan over every fixture on the server made meshing cost grow linearly with the
-     * rig size. Bucketing narrows each lookup to the handful of sections a light of the configured spread can reach.
-     * <p>
-     * These are concurrent maps rather than lock-guarded ones on purpose: lookups happen on the mesh worker threads
-     * and must not contend with the render thread's bookkeeping.
+     * Immutable-after-publish primitive section index. Every active light is bucketed into EVERY 16x16x16 section
+     * its spread sphere overlaps, turning {@link #getDynamicLightLevel(BlockPos)} on chunk-meshing worker threads
+     * into a single O(1) lock-free primitive lookup with zero Long boxing and zero 3D section-radius loops.
      */
-    private final static Map<Long, Set<DynamicLightProvider>> sourcesBySection = new ConcurrentHashMap<>();
-    private final static Map<DynamicLightProvider, Long> sectionOfSource = new ConcurrentHashMap<>();
-    /** How many sections out a light can reach, derived from the largest spread in use. */
-    private static volatile int bucketRadius = 1;
+    private static volatile Long2ObjectOpenHashMap<DynamicLightProvider[]> sectionSnapshot = EMPTY_SNAPSHOT;
+    private static final Map<DynamicLightProvider, long[]> sectionsOfSource = new HashMap<>();
+    private static final Long2ObjectOpenHashMap<Set<DynamicLightProvider>> mutableBySection = new Long2ObjectOpenHashMap<>();
+
     public static long lastUpdate = System.currentTimeMillis();
-    public static List<Integer> jarHoldingEntityList = new ArrayList<>();
     public static int lastUpdateCount = 0;
 
     public static void addLightSource(DynamicLightProvider lightSource) {
@@ -54,111 +52,9 @@ public class LightManager {
             return;
         lightSourcesLock.writeLock().lock();
         try {
-            dynamicLightSources.add(lightSource);
-            growBucketRadius(lightSource.getLightSpread());
-            bucket(lightSource);
-        } finally {
-            lightSourcesLock.writeLock().unlock();
-        }
-    }
-
-    /**
-     * Places (or moves) a light source into the section bucket matching its current position. Safe to call while
-     * holding {@link #lightSourcesLock} because the bucket maps are concurrent.
-     */
-    private static void bucket(DynamicLightProvider lightSource) {
-        Vector3f pos = lightSource.getLightPos();
-        if (pos == null) {
-            return;
-        }
-        long section = SectionPos.asLong(
-                SectionPos.blockToSectionCoord(Mth.floor(pos.x)),
-                SectionPos.blockToSectionCoord(Mth.floor(pos.y)),
-                SectionPos.blockToSectionCoord(Mth.floor(pos.z)));
-        Long previous = sectionOfSource.put(lightSource, section);
-        if (previous != null && previous.longValue() == section) {
-            return;
-        }
-        if (previous != null) {
-            unbucket(lightSource, previous);
-        }
-        sourcesBySection.computeIfAbsent(section, key -> ConcurrentHashMap.newKeySet()).add(lightSource);
-    }
-
-    private static void unbucket(DynamicLightProvider lightSource, long section) {
-        Set<DynamicLightProvider> sources = sourcesBySection.get(section);
-        if (sources != null) {
-            sources.remove(lightSource);
-            if (sources.isEmpty()) {
-                sourcesBySection.remove(section, sources);
-            }
-        }
-    }
-
-    private static void forget(DynamicLightProvider lightSource) {
-        Long section = sectionOfSource.remove(lightSource);
-        if (section != null) {
-            unbucket(lightSource, section);
-        }
-    }
-
-    private static void growBucketRadius(float spread) {
-        int needed = Math.max(1, Mth.ceil(spread / (float) SectionPos.SECTION_SIZE));
-        if (needed > bucketRadius) {
-            bucketRadius = needed;
-        }
-    }
-
-    /**
-     * Returns whether the light source is tracked or not.
-     *
-     * @param lightSource the light source to check
-     * @return {@code true} if the light source is tracked, else {@code false}
-     */
-    public static boolean containsLightSource(@NotNull DynamicLightProvider lightSource) {
-        if (!lightSource.getLightWorld().isClientSide())
-            return false;
-
-        boolean result;
-        lightSourcesLock.readLock().lock();
-        result = dynamicLightSources.contains(lightSource);
-        lightSourcesLock.readLock().unlock();
-        return result;
-    }
-
-    /**
-     * Returns the number of dynamic light sources that currently emit lights.
-     *
-     * @return the number of dynamic light sources emitting light
-     */
-    public int getLightSourcesCount() {
-        int result;
-
-        lightSourcesLock.readLock().lock();
-        result = dynamicLightSources.size();
-        lightSourcesLock.readLock().unlock();
-
-        return result;
-    }
-
-    /**
-     * Removes the light source from the tracked light sources.
-     *
-     * @param lightSource the light source to remove
-     */
-    public static void removeLightSource(DynamicLightProvider lightSource) {
-        lightSourcesLock.writeLock().lock();
-        try {
-            var sourceIterator = dynamicLightSources.iterator();
-            DynamicLightProvider it;
-            while (sourceIterator.hasNext()) {
-                it = sourceIterator.next();
-                if (it.equals(lightSource)) {
-                    sourceIterator.remove();
-                    forget(it);
-                    if (Minecraft.getInstance().level != null)
-                        lightSource.scheduleTrackedChunksRebuild(Minecraft.getInstance().levelRenderer);
-                    break;
+            if (dynamicLightSources.add(lightSource)) {
+                if (bucketLocked(lightSource)) {
+                    publishSnapshotLocked();
                 }
             }
         } finally {
@@ -166,48 +62,159 @@ public class LightManager {
         }
     }
 
-    /**
-     * Clears light sources.
-     */
-    public static void clearLightSources() {
-        lightSourcesLock.writeLock().lock();
-
-        var sourceIterator = dynamicLightSources.iterator();
-        DynamicLightProvider it;
-        while (sourceIterator.hasNext()) {
-            it = sourceIterator.next();
-            sourceIterator.remove();
-            if (Minecraft.getInstance().levelRenderer != null) {
-                if (it.getLightLuminance() > 0)
-                    it.resetLight();
-                it.scheduleTrackedChunksRebuild(Minecraft.getInstance().levelRenderer);
+    private static long[] computeCoveredSections(DynamicLightProvider lightSource) {
+        Vector3f pos = lightSource.getLightPos();
+        if (pos == null) {
+            return null;
+        }
+        float spread = Math.max(0.5f, lightSource.getLightSpread());
+        int minSX = SectionPos.blockToSectionCoord(Mth.floor(pos.x - spread));
+        int maxSX = SectionPos.blockToSectionCoord(Mth.ceil(pos.x + spread));
+        int minSY = SectionPos.blockToSectionCoord(Mth.floor(pos.y - spread));
+        int maxSY = SectionPos.blockToSectionCoord(Mth.ceil(pos.y + spread));
+        int minSZ = SectionPos.blockToSectionCoord(Mth.floor(pos.z - spread));
+        int maxSZ = SectionPos.blockToSectionCoord(Mth.ceil(pos.z + spread));
+        int count = (maxSX - minSX + 1) * (maxSY - minSY + 1) * (maxSZ - minSZ + 1);
+        long[] sections = new long[count];
+        int idx = 0;
+        for (int sx = minSX; sx <= maxSX; sx++) {
+            for (int sy = minSY; sy <= maxSY; sy++) {
+                for (int sz = minSZ; sz <= maxSZ; sz++) {
+                    sections[idx++] = SectionPos.asLong(sx, sy, sz);
+                }
             }
         }
-        LightManager.jarHoldingEntityList = new ArrayList<>();
-        LightManager.sourcesBySection.clear();
-        LightManager.sectionOfSource.clear();
-        LightManager.bucketRadius = 1;
-
-        lightSourcesLock.writeLock().unlock();
+        return sections;
     }
 
+    /** Updates section membership for a light source. Must hold writeLock. Returns true if index changed. */
+    private static boolean bucketLocked(DynamicLightProvider lightSource) {
+        long[] next = computeCoveredSections(lightSource);
+        long[] prev = sectionsOfSource.get(lightSource);
+        if (prev != null && next != null && java.util.Arrays.equals(prev, next)) {
+            return false;
+        }
+        if (prev != null) {
+            for (long s : prev) {
+                Set<DynamicLightProvider> set = mutableBySection.get(s);
+                if (set != null) {
+                    set.remove(lightSource);
+                    if (set.isEmpty()) {
+                        mutableBySection.remove(s);
+                    }
+                }
+            }
+        }
+        if (next == null) {
+            sectionsOfSource.remove(lightSource);
+            return prev != null;
+        }
+        sectionsOfSource.put(lightSource, next);
+        for (long s : next) {
+            Set<DynamicLightProvider> set = mutableBySection.get(s);
+            if (set == null) {
+                set = new HashSet<>(4);
+                mutableBySection.put(s, set);
+            }
+            set.add(lightSource);
+        }
+        return true;
+    }
 
-    /**
-     * Schedules a chunk rebuild at the specified chunk position.
-     *
-     * @param renderer the renderer
-     * @param chunkPos the chunk position
-     */
+    private static boolean forgetLocked(DynamicLightProvider lightSource) {
+        long[] prev = sectionsOfSource.remove(lightSource);
+        if (prev == null) {
+            return false;
+        }
+        for (long s : prev) {
+            Set<DynamicLightProvider> set = mutableBySection.get(s);
+            if (set != null) {
+                set.remove(lightSource);
+                if (set.isEmpty()) {
+                    mutableBySection.remove(s);
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void publishSnapshotLocked() {
+        if (mutableBySection.isEmpty()) {
+            sectionSnapshot = EMPTY_SNAPSHOT;
+            return;
+        }
+        Long2ObjectOpenHashMap<DynamicLightProvider[]> next = new Long2ObjectOpenHashMap<>(mutableBySection.size());
+        mutableBySection.long2ObjectEntrySet().fastForEach(entry -> {
+            Set<DynamicLightProvider> set = entry.getValue();
+            if (!set.isEmpty()) {
+                next.put(entry.getLongKey(), set.toArray(new DynamicLightProvider[0]));
+            }
+        });
+        sectionSnapshot = next;
+    }
+
+    public static boolean containsLightSource(@NotNull DynamicLightProvider lightSource) {
+        if (!lightSource.getLightWorld().isClientSide())
+            return false;
+
+        lightSourcesLock.readLock().lock();
+        try {
+            return dynamicLightSources.contains(lightSource);
+        } finally {
+            lightSourcesLock.readLock().unlock();
+        }
+    }
+
+    public int getLightSourcesCount() {
+        lightSourcesLock.readLock().lock();
+        try {
+            return dynamicLightSources.size();
+        } finally {
+            lightSourcesLock.readLock().unlock();
+        }
+    }
+
+    public static void removeLightSource(DynamicLightProvider lightSource) {
+        lightSourcesLock.writeLock().lock();
+        try {
+            if (dynamicLightSources.remove(lightSource)) {
+                if (forgetLocked(lightSource)) {
+                    publishSnapshotLocked();
+                }
+                if (Minecraft.getInstance().level != null) {
+                    lightSource.scheduleTrackedChunksRebuild(Minecraft.getInstance().levelRenderer);
+                }
+            }
+        } finally {
+            lightSourcesLock.writeLock().unlock();
+        }
+    }
+
+    public static void clearLightSources() {
+        lightSourcesLock.writeLock().lock();
+        try {
+            var sourceIterator = dynamicLightSources.iterator();
+            while (sourceIterator.hasNext()) {
+                DynamicLightProvider it = sourceIterator.next();
+                sourceIterator.remove();
+                if (Minecraft.getInstance().levelRenderer != null) {
+                    if (it.getLightLuminance() > 0)
+                        it.resetLight();
+                    it.scheduleTrackedChunksRebuild(Minecraft.getInstance().levelRenderer);
+                }
+            }
+            mutableBySection.clear();
+            sectionsOfSource.clear();
+            sectionSnapshot = EMPTY_SNAPSHOT;
+        } finally {
+            lightSourcesLock.writeLock().unlock();
+        }
+    }
+
     public static void scheduleChunkRebuild(@NotNull LevelRenderer renderer, @NotNull BlockPos chunkPos) {
         scheduleChunkRebuild(renderer, chunkPos.getX(), chunkPos.getY(), chunkPos.getZ());
     }
 
-    /**
-     * Schedules a chunk rebuild at the specified chunk position.
-     *
-     * @param renderer the renderer
-     * @param chunkPos the packed chunk position
-     */
     public static void scheduleChunkRebuild(@NotNull LevelRenderer renderer, long chunkPos) {
         scheduleChunkRebuild(renderer, BlockPos.getX(chunkPos), BlockPos.getY(chunkPos), BlockPos.getZ(chunkPos));
     }
@@ -217,35 +224,44 @@ public class LightManager {
             renderer.setSectionDirty(x, y, z);
     }
 
-    /**
-     * Updates all light sources.
-     *
-     * @param renderer the renderer
-     */
     public static void updateAll(LevelRenderer renderer) {
-        long now = System.currentTimeMillis();
-
-
-        lastUpdate = now;
+        lastUpdate = System.currentTimeMillis();
         lastUpdateCount = 0;
 
+        List<DynamicLightProvider> rebucketList = null;
         lightSourcesLock.readLock().lock();
-        for (var lightSource : dynamicLightSources) {
-            if (lightSource.updateDynamicLight(renderer)) {
-                lastUpdateCount++;
+        try {
+            for (var lightSource : dynamicLightSources) {
+                if (lightSource.updateDynamicLight(renderer)) {
+                    lastUpdateCount++;
+                    if (rebucketList == null) {
+                        rebucketList = new ArrayList<>();
+                    }
+                    rebucketList.add(lightSource);
+                }
+            }
+        } finally {
+            lightSourcesLock.readLock().unlock();
+        }
+
+        if (rebucketList != null) {
+            lightSourcesLock.writeLock().lock();
+            try {
+                boolean changed = false;
+                for (DynamicLightProvider lightSource : rebucketList) {
+                    if (dynamicLightSources.contains(lightSource)) {
+                        changed |= bucketLocked(lightSource);
+                    }
+                }
+                if (changed) {
+                    publishSnapshotLocked();
+                }
+            } finally {
+                lightSourcesLock.writeLock().unlock();
             }
         }
-        lightSourcesLock.readLock().unlock();
-
     }
 
-    /**
-     * Updates the tracked chunk sets.
-     *
-     * @param chunkPos the packed chunk position
-     * @param old      the set of old chunk coordinates to remove this chunk from it
-     * @param newPos   the set of new chunk coordinates to add this chunk to it
-     */
     public static void updateTrackedChunks(@NotNull BlockPos chunkPos, @Nullable LongOpenHashSet old, @Nullable LongOpenHashSet newPos) {
         if (old != null || newPos != null) {
             long pos = chunkPos.asLong();
@@ -260,76 +276,48 @@ public class LightManager {
         return getLightmapWithDynamicLight(getDynamicLightLevel(pos), lightmap);
     }
 
-    /**
-     * Returns the lightmap with combined light levels.
-     *
-     * @param dynamicLightLevel the dynamic light level
-     * @param lightmap          the vanilla lightmap coordinates
-     * @return the modified lightmap coordinates
-     */
     public static int getLightmapWithDynamicLight(double dynamicLightLevel, int lightmap) {
         if (dynamicLightLevel > 0) {
-            // lightmap is (skyLevel << 20 | blockLevel << 4)
-
-            // Get vanilla block light level.
             int blockLevel = getBlockLightNoPatch(lightmap);
             if (dynamicLightLevel > blockLevel) {
-                // Equivalent to a << 4 bitshift with a little quirk: this one ensure more precision (more decimals are saved).
                 int luminance = (int) (dynamicLightLevel * 16.0);
                 lightmap &= 0xfff00000;
                 lightmap |= luminance & 0x000fffff;
             }
         }
-
         return lightmap;
     }
 
-    public static int getBlockLightNoPatch(int light) { // Reverts the forge patch to LightTexture.block
+    public static int getBlockLightNoPatch(int light) {
         return light >> 4 & '\uffff';
     }
 
-    /**
-     * Returns the dynamic light level at the specified position.
-     *
-     * @param pos the position
-     * @return the dynamic light level at the specified position
-     */
     public static double getDynamicLightLevel(@NotNull BlockPos pos) {
+        Long2ObjectOpenHashMap<DynamicLightProvider[]> snapshot = sectionSnapshot;
+        if (snapshot.isEmpty()) {
+            return 0;
+        }
+        long sectionKey = SectionPos.asLong(
+                SectionPos.blockToSectionCoord(pos.getX()),
+                SectionPos.blockToSectionCoord(pos.getY()),
+                SectionPos.blockToSectionCoord(pos.getZ()));
+        DynamicLightProvider[] bucket = snapshot.get(sectionKey);
+        if (bucket == null) {
+            return 0;
+        }
         double result = 0;
-        int sectionX = SectionPos.blockToSectionCoord(pos.getX());
-        int sectionY = SectionPos.blockToSectionCoord(pos.getY());
-        int sectionZ = SectionPos.blockToSectionCoord(pos.getZ());
-        int radius = bucketRadius;
-        for (int x = -radius; x <= radius; x++) {
-            for (int y = -radius; y <= radius; y++) {
-                for (int z = -radius; z <= radius; z++) {
-                    Set<DynamicLightProvider> bucket = sourcesBySection.get(
-                            SectionPos.asLong(sectionX + x, sectionY + y, sectionZ + z));
-                    if (bucket == null) {
-                        continue;
-                    }
-                    for (DynamicLightProvider lightSource : bucket) {
-                        result = maxDynamicLightLevel(pos, lightSource, result);
-                    }
-                }
+        for (DynamicLightProvider lightSource : bucket) {
+            result = maxDynamicLightLevel(pos, lightSource, result);
+            if (result >= 15.0) {
+                return 15.0;
             }
         }
-
         return Mth.clamp(result, 0, 15);
     }
 
-    /**
-     * Returns the dynamic light level generated by the light source at the specified position.
-     *
-     * @param pos               the position
-     * @param lightSource       the light source
-     * @param currentLightLevel the current surrounding dynamic light level
-     * @return the dynamic light level at the specified position
-     */
     public static double maxDynamicLightLevel(@NotNull BlockPos pos, @NotNull DynamicLightProvider lightSource, double currentLightLevel) {
         int luminance = lightSource.getLightLuminance();
-        if (luminance > 0) {
-            // Can't use Entity#squaredDistanceTo because of eye Y coordinate.
+        if (luminance > currentLightLevel) {
             Vector3f lightPos = lightSource.getLightPos();
             if (lightPos == null) {
                 return currentLightLevel;
@@ -339,12 +327,13 @@ public class LightManager {
             double dz = pos.getZ() - lightPos.z + 0.5;
 
             double distanceSquared = dx * dx + dy * dy + dz * dz;
-            // 7.75 because else we would have to update more chunks and that's not a good idea.
-            // 15 (max range for blocks) would be too much and a bit cheaty.
             double radius = lightSource.getLightSpread();
+            if (radius <= 0.0) {
+                return currentLightLevel;
+            }
             double maxRadius = radius * radius;
             if (distanceSquared <= maxRadius) {
-                double multiplier = 1.0 - Math.sqrt(distanceSquared) / maxRadius;
+                double multiplier = 1.0 - Math.sqrt(distanceSquared) / radius;
                 double lightLevel = multiplier * luminance;
                 if (lightLevel > currentLightLevel) {
                     return lightLevel;
@@ -354,11 +343,6 @@ public class LightManager {
         return currentLightLevel;
     }
 
-    /**
-     * Updates the dynamic lights tracking.
-     *
-     * @param lightSource the light source
-     */
     public static void updateTracking(@NotNull DynamicLightProvider lightSource) {
         boolean enabled = lightSource.isLightEnabled();
         int luminance = lightSource.getLightLuminance();
@@ -373,51 +357,32 @@ public class LightManager {
         return TheatricalConfig.INSTANCE.COMMON.shouldEmitLight;
     }
 
-    /**
-     * Returns whether any dynamic light source is currently bucketed.
-     * <p>
-     * {@link #getDynamicLightLevel(BlockPos)} only ever reads from {@link #sourcesBySection}, so an empty index means
-     * every lookup would resolve to {@code 0} and {@link #getLightmapWithDynamicLight(double, int)} would hand the
-     * lightmap back untouched. Callers on the render hot path can use this as an O(1), lock-free early-out instead of
-     * paying for a block state lookup and a section scan per block face when no fixture is lit.
-     */
     public static boolean hasLightSources() {
-        return !sourcesBySection.isEmpty();
+        return !sectionSnapshot.isEmpty();
     }
 
-    public static boolean updateDynamicLight(BaseLightBlockEntity light, LevelRenderer renderer){
+    public static boolean updateDynamicLight(BaseLightBlockEntity light, LevelRenderer renderer) {
         int luminance = light.getLightLuminance();
         float spread = light.getLightSpread();
 
         BlockPos emissionBlock = light.getEmissionBlock();
-        if(!emissionBlock.equals(light.getPrevEmissionBlock()) || luminance != light.getPrevLuminance() || spread != light.getPrevSpread()){
+        if (emissionBlock == null) {
+            return false;
+        }
+        if (!emissionBlock.equals(light.getPrevEmissionBlock()) || luminance != light.getPrevLuminance() || spread != light.getPrevSpread()) {
             light.setPrevEmissionBlock(emissionBlock);
             light.setPrevLuminance(luminance);
             light.setPrevSpread(spread);
-            growBucketRadius(spread);
-            // Keep the section index in step with the beam endpoint so lookups stay accurate.
-            bucket(light);
             theatricalLightHandler(light, renderer, luminance, emissionBlock, spread);
             return true;
         }
         return false;
     }
 
-    /**
-     * Marks every chunk section the beam can actually reach as needing a re-mesh.
-     * <p>
-     * This used to dirty a fixed 2x2x2 block of sections regardless of the light's spread, which is only correct
-     * while the spread stays under a section width. Moving Wash reaches 13 blocks, so a radius-13 sphere centred
-     * anywhere off a section boundary extends a full section further than the old code touched - that part of the
-     * lit area kept its previous mesh and rendered with stale (wrong) lighting. Deriving the section range from
-     * the real reach fixes it, and still yields the same 8 sections for the smaller fixtures.
-     */
     private static void theatricalLightHandler(BaseLightBlockEntity light, LevelRenderer renderer, int luminance, BlockPos emissionBlock, float spread) {
         var newPos = new LongOpenHashSet();
 
         if (luminance > 0) {
-            // Reach test in maxDynamicLightLevel is per-axis |block - emission| <= spread, so the extremes of the
-            // affected block coordinates are ceil(centre - spread) and floor(centre + spread).
             int minSectionX = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getX() - spread));
             int maxSectionX = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getX() + spread));
             int minSectionY = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getY() - spread));
@@ -436,9 +401,7 @@ public class LightManager {
                 }
             }
         }
-        // Schedules the rebuild of removed chunks.
         light.scheduleTrackedChunksRebuild(renderer);
-        // Update tracked lit chunks.
         light.setTrackedLitChunkPos(newPos);
     }
 }

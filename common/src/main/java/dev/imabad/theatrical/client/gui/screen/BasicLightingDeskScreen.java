@@ -135,8 +135,30 @@ public class BasicLightingDeskScreen extends Screen {
     }
 
     private void go(){
-        NetworkManager.sendToServer(new ControlGo(be.getBlockPos(),
-                Integer.parseInt(fadeInTime.getValue()), Integer.parseInt(fadeOutTime.getValue())));
+        int fadeIn = parseTicksOrDefault(fadeInTime.getValue(), be.getFadeInTicks());
+        int fadeOut = parseTicksOrDefault(fadeOutTime.getValue(), be.getFadeOutTicks());
+        NetworkManager.sendToServer(new ControlGo(be.getBlockPos(), fadeIn, fadeOut));
+    }
+
+    private static int parseTicksOrDefault(String raw, int fallback) {
+        try {
+            return Math.max(0, Integer.parseInt(raw.trim()));
+        } catch (NumberFormatException ignored) {
+            return Math.max(0, fallback);
+        }
+    }
+
+    @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        boolean handled = super.mouseClicked(mouseX, mouseY, button);
+        if (handled) {
+            for (var widget : this.children()) {
+                if (widget instanceof FaderWidget fader && fader.isDragging()) {
+                    NetworkManager.sendToServer(new ControlUpdateFader(be.getBlockPos(), fader.getChannel(), fader.getValue()));
+                }
+            }
+        }
+        return handled;
     }
 
     private void mode(){

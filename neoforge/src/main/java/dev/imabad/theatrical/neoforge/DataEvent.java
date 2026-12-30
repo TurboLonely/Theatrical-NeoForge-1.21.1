@@ -7,9 +7,6 @@ import dev.imabad.theatrical.items.Items;
 import net.minecraft.data.DataGenerator;
 import net.minecraft.data.PackOutput;
 import net.minecraft.resources.ResourceLocation;
-import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.client.model.generators.BlockStateProvider;
 import net.neoforged.neoforge.client.model.generators.ConfiguredModel;
 import net.neoforged.neoforge.client.model.generators.ItemModelProvider;
@@ -72,6 +69,8 @@ public class DataEvent {
             withExistingParent(Blocks.BASIC_LIGHTING_DESK.getId().getPath(), Theatrical.location( "block/basic_lighting_desk"));
             withExistingParent(Items.CONFIGURATION_CARD.getId().getPath(), mcLoc("item/generated"))
                     .texture("layer0", Theatrical.location( "item/configuration_card"));
+            withExistingParent(Items.FIXTURE_FOCUSER.getId().getPath(), mcLoc("item/generated"))
+                    .texture("layer0", Theatrical.location( "item/fixture_focuser"));
         }
     }
 
@@ -94,6 +93,7 @@ public class DataEvent {
             addBlock(Blocks.LED_PANEL, "LED Panel");
             addBlock(Blocks.BASIC_LIGHTING_DESK, "Basic Lighting Desk");
             addItem(Items.CONFIGURATION_CARD, "Configuration Card");
+            addItem(Items.FIXTURE_FOCUSER, "Fixture Focuser");
             add("itemGroup.theatrical", "Theatrical");
             add("artneti.dmxUniverse", "Network Universe");
             add("artneti.dmxAddress.enable", "Enable Address");
@@ -102,7 +102,7 @@ public class DataEvent {
             add("artneti.save", "Save");
             add("artneti.notConnected", "No data received");
             add("artneti.notAuthorized", "You're not authorized!");
-            add("artneti.lastReceived", "Data received %d second(s) ago");
+            add("artneti.lastReceived", "Data received %s second(s) ago");
             add("fixture.dmxStart", "Start address");
             add("fixture.pan", "Pan");
             add("fixture.tilt", "Tilt");

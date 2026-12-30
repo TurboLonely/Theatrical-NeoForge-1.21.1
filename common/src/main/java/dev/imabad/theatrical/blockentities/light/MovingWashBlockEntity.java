@@ -30,23 +30,31 @@ public class MovingWashBlockEntity extends BaseDMXConsumerLightBlockEntity {
     @Override
     public void consume(byte[] dmxValues) {
         int start = this.getChannelStart() > 0 ? this.getChannelStart() - 1 : 0;
-        byte[] ourValues = Arrays.copyOfRange(dmxValues, start,
-                start+ this.getChannelCount());
-        if(ourValues.length < 7){
+        if (dmxValues == null || start < 0 || start + 7 > dmxValues.length) {
             return;
         }
-        if(this.storePrev()){
-            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        int newIntensity = convertByteToInt(dmxValues[start]);
+        int newRed = convertByteToInt(dmxValues[start + 1]);
+        int newGreen = convertByteToInt(dmxValues[start + 2]);
+        int newBlue = convertByteToInt(dmxValues[start + 3]);
+        int newFocus = convertByteToInt(dmxValues[start + 4]);
+        int newPan = (int) ((convertByteToInt(dmxValues[start + 5]) * 360) / 255f) - 180;
+        int newTilt = (int) ((convertByteToInt(dmxValues[start + 6]) * 270) / 255F) - 225;
+        if (intensity != newIntensity || red != newRed || green != newGreen || blue != newBlue
+                || focus != newFocus || pan != newPan || tilt != newTilt) {
+            this.storePrev();
+            intensity = newIntensity;
+            red = newRed;
+            green = newGreen;
+            blue = newBlue;
+            focus = newFocus;
+            pan = newPan;
+            tilt = newTilt;
+            if (level != null) {
+                level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            }
+            setChanged();
         }
-        intensity = convertByteToInt(ourValues[0]);
-        red = convertByteToInt(ourValues[1]);
-        green = convertByteToInt(ourValues[2]);
-        blue = convertByteToInt(ourValues[3]);
-        focus = convertByteToInt(ourValues[4]);
-        pan = (int) ((convertByteToInt(ourValues[5]) * 360) / 255f) - 180;
-        tilt = (int) ((convertByteToInt(ourValues[6]) * 270) / 255F) - 225;
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
-        setChanged();
     }
 
     @Override

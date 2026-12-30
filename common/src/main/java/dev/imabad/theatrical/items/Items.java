@@ -21,7 +21,7 @@ public class Items {
     );
     public static final RegistrySupplier<Item> ART_NET_INTERFACE = ITEMS.register(
         "artnet_interface",
-        () -> new BlockItem(Blocks.ART_NET_INTERFACE.get(), new Item.Properties())
+        () -> new BlockItem(Blocks.ART_NET_INTERFACE.get(), new Item.Properties().arch$tab(Theatrical.TAB))
     );
     public static final RegistrySupplier<Item> LED_FRESNEL = ITEMS.register(
             "led_fresnel",
@@ -54,6 +54,10 @@ public class Items {
     public static final RegistrySupplier<Item> MOVING_WASH = ITEMS.register(
         "moving_wash",
         () -> new BlockItem(Blocks.MOVING_WASH_BLOCK.get(), new Item.Properties().arch$tab(Theatrical.TAB))
+    );
+    public static final RegistrySupplier<Item> FIXTURE_FOCUSER = ITEMS.register(
+        "fixture_focuser",
+        FixtureFocuser::new
     );
     
 }

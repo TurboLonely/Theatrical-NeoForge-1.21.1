@@ -30,25 +30,33 @@ public record SendArtNetData(UUID networkId, int universe, byte[] artNetData) im
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        Level level = context.getPlayer().level();
-        if(level.getServer() != null) {
-            TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
-            UUID uuid = context.getPlayer().getUUID();
-            if(network != null) {
-                if (network.members().isMember(uuid) && network.members().canSendDMX(uuid)) {
-                    Collection<DMXConsumer> consumers = network.dmx().getConsumers(universe);
-                    if(consumers != null) {
-                        consumers.forEach(consumer -> {
-                            consumer.consume(artNetData);
-                        });
+        context.queue(() -> {
+            if (context.getPlayer() == null || artNetData == null || artNetData.length == 0 || artNetData.length > 512) {
+                return;
+            }
+            Level level = context.getPlayer().level();
+            if (level.getServer() != null) {
+                TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
+                UUID uuid = context.getPlayer().getUUID();
+                if (network != null) {
+                    if (network.members().isMember(uuid) && network.members().canSendDMX(uuid)) {
+                        if (context.getPlayer() instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
+                            network.dmx().addSender(serverPlayer);
+                        }
+                        Collection<DMXConsumer> consumers = network.dmx().getConsumers(universe);
+                        if (consumers != null) {
+                            for (DMXConsumer consumer : consumers) {
+                                consumer.consume(artNetData);
+                            }
+                        }
+                    } else {
+                        Theatrical.LOGGER.debug("{} tried to send ArtNet data to a network ({}) that they don't have permissions for", context.getPlayer().getName().getString(), network.name());
                     }
                 } else {
-                    Theatrical.LOGGER.info("{} tried to send ArtNet data to a network ({}) that they don't have permissions for", context.getPlayer().getName().getString(), network.name());
+                    Theatrical.LOGGER.debug("{} tried to send ArtNet data to a network that doesn't exist.", context.getPlayer().getName().getString());
                 }
-            } else {
-                Theatrical.LOGGER.info("{} tried to send ArtNet data to a network that doesn't exist.", context.getPlayer().getName().getString());
             }
-        }
+        });
     }
 
     @Override

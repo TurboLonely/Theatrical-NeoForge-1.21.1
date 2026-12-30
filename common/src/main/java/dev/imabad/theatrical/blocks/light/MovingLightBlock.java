@@ -11,7 +11,6 @@ import dev.imabad.theatrical.net.OpenScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -107,16 +106,17 @@ public class MovingLightBlock extends BaseLightBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if (level.isClientSide) {
-            if (player.isCrouching()) {
+        if (player.isCrouching()) {
+            if (level.isClientSide) {
                 if (TheatricalClient.DEBUG_BLOCKS.contains(pos)) {
                     TheatricalClient.DEBUG_BLOCKS.remove(pos);
                 } else {
                     TheatricalClient.DEBUG_BLOCKS.add(pos);
                 }
-                return InteractionResult.SUCCESS;
             }
-        } else {
+            return InteractionResult.SUCCESS;
+        }
+        if (!level.isClientSide) {
             NetworkManager.sendToPlayer((ServerPlayer) player, new OpenScreen(pos, TheatricalScreen.GENERIC_DMX));
         }
         return InteractionResult.SUCCESS;

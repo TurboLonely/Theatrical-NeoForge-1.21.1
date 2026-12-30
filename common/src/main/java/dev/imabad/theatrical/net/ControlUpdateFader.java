@@ -26,10 +26,23 @@ public record ControlUpdateFader(BlockPos pos, int fader, int value) implements 
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        BlockEntity be = context.getPlayer().level().getBlockEntity(pos);
-        if(be instanceof BasicLightingDeskBlockEntity lightingDeskBlock){
-            lightingDeskBlock.setFader(fader, value);
-        }
+        context.queue(() -> {
+            var player = context.getPlayer();
+            if (player == null) {
+                return;
+            }
+            var level = player.level();
+            if (!level.isLoaded(pos)) {
+                return;
+            }
+            BlockEntity be = level.getBlockEntity(pos);
+            if (be instanceof BasicLightingDeskBlockEntity lightingDeskBlock) {
+                if (!UpdateDMXFixture.canConfigure(player, level, pos, lightingDeskBlock.getNetworkId())) {
+                    return;
+                }
+                lightingDeskBlock.setFader(fader, Math.max(0, Math.min(value, 255)));
+            }
+        });
     }
 
     @Override

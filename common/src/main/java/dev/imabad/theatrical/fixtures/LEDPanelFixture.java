@@ -21,6 +21,8 @@ public class LEDPanelFixture extends Fixture {
                     .addSlot(SharedSlots.BLUE)
     );
     private static final ResourceLocation STATIC_MODEL = Theatrical.location( "block/led_panel");
+    private static final float[] ZERO = new float[]{0, 0, 0};
+    private static final float[] TRANSFORM_PIPE = new float[]{0, 0, 1f};
 
 
     @Override
@@ -40,17 +42,17 @@ public class LEDPanelFixture extends Fixture {
 
     @Override
     public float[] getTiltRotationPosition() {
-        return new float[3];
+        return ZERO;
     }
 
     @Override
     public float[] getPanRotationPosition() {
-        return new float[3];
+        return ZERO;
     }
 
     @Override
     public float[] getBeamStartPosition() {
-        return new float[3];
+        return ZERO;
     }
 
     @Override
@@ -80,10 +82,10 @@ public class LEDPanelFixture extends Fixture {
 
     @Override
     public float[] getTransforms(BlockState fixtureBlockState, BlockState supportBlockState) {
-        if(supportBlockState.getBlock() instanceof PipeBlock){
-            return new float[]{0, 0, 1f};
+        if (supportBlockState.getBlock() instanceof PipeBlock) {
+            return TRANSFORM_PIPE;
         }
-        return new float[]{0,0,0};
+        return ZERO;
     }
 
     @Override

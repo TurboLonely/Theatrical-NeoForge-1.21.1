@@ -17,7 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.Arrays;
+import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 
@@ -109,14 +109,17 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
     }
 
     public void setNetworkId(UUID networkId) {
-        if(networkId == this.networkId){
+        UUID safeId = networkId != null ? networkId : UUIDUtil.NULL;
+        if (Objects.equals(safeId, this.networkId)) {
             return;
         }
         removeConsumer();
-        this.networkId = networkId;
+        this.networkId = safeId;
         addConsumer();
         setChanged();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     private void generateDeviceId(){
@@ -127,21 +130,24 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
             new Random().nextBytes(bytes);
         }
         deviceId = new RDMDeviceId(Constants.MANUFACTURER_ID, bytes);
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        setChanged();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     @Override
     public void consume(byte[] dmxValues) {
         int start = this.getChannelStart() > 0 ? this.getChannelStart() - 1 : 0;
-        byte[] ourValues = Arrays.copyOfRange(dmxValues, start,
-                start+ this.getChannelCount());
-        if(ourValues.length < 1){
+        if (dmxValues == null || start < 0 || start + 1 > dmxValues.length) {
             return;
         }
-        int newOutput = (int) Math.round(Mth.map((double)convertByteToInt(ourValues[0]), 0, 255, 0, 15));
-        if(newOutput != redstoneOutput) {
+        int newOutput = (int) Math.round(Mth.map((double) convertByteToInt(dmxValues[start]), 0, 255, 0, 15));
+        if (newOutput != redstoneOutput) {
             redstoneOutput = newOutput;
-            level.updateNeighborsAt(getBlockPos(), getBlockState().getBlock());
+            if (level != null) {
+                level.updateNeighborsAt(getBlockPos(), getBlockState().getBlock());
+            }
         }
     }
     public int convertByteToInt(byte val) {
@@ -156,13 +162,16 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
     }
 
     public void setUniverse(int universe) {
-        if(this.dmxUniverse == universe){
+        if (this.dmxUniverse == universe) {
             return;
         }
         removeConsumer();
         this.dmxUniverse = universe;
         addConsumer();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        setChanged();
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     private void updateConsumer(){

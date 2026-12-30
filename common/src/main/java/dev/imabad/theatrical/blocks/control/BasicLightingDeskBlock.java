@@ -12,9 +12,8 @@ import dev.imabad.theatrical.util.UUIDUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -97,12 +96,25 @@ public class BasicLightingDeskBlock extends Block implements EntityBlock {
     }
 
     @Override
+    public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity placer, ItemStack stack) {
+        super.setPlacedBy(level, pos, state, placer, stack);
+        if (!level.isClientSide && level.getServer() != null && placer instanceof ServerPlayer player) {
+            if (level.getBlockEntity(pos) instanceof BasicLightingDeskBlockEntity be) {
+                be.setNetworkId(TheatricalNetworkData.getInstance(level.getServer().overworld())
+                        .getDefaultNetworkForPlayer(player).id());
+            }
+        }
+    }
+
+    @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if(!level.isClientSide){
-            BasicLightingDeskBlockEntity be = (BasicLightingDeskBlockEntity) level.getBlockEntity(pos);
-            if(be.getNetworkId() != UUIDUtil.NULL){
+        if (!level.isClientSide) {
+            if (!(level.getBlockEntity(pos) instanceof BasicLightingDeskBlockEntity be)) {
+                return InteractionResult.PASS;
+            }
+            if (be.getNetworkId() != null && !UUIDUtil.NULL.equals(be.getNetworkId())) {
                 TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(be.getNetworkId());
-                if(network != null && !network.members().isMember(player.getUUID())) {
+                if (network != null && !network.members().isMember(player.getUUID())) {
                     return InteractionResult.FAIL;
                 }
             }

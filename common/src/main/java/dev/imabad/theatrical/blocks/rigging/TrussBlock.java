@@ -6,13 +6,11 @@ import dev.imabad.theatrical.blocks.HangableBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -77,9 +75,11 @@ public class TrussBlock extends RotatedPillarBlock implements SimpleWaterloggedB
         }
         return super.updateShape(state, direction, neighborState, level, pos, neighborPos);
     }
+    private static final float[] HOOK_ZERO = new float[]{0, 0F, 0};
+
     @Override
     public float[] getHookTransforms(LevelReader levelReader, BlockPos pos, Direction facing) {
-        return new float[]{0, 0F, 0};
+        return HOOK_ZERO;
     }
 
     @Override
@@ -94,35 +94,34 @@ public class TrussBlock extends RotatedPillarBlock implements SimpleWaterloggedB
 
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
-        Item item = player.getItemInHand(hand).getItem();
-        if (item instanceof BlockItem blockItem) {
-            if(blockItem.getBlock() instanceof HangableBlock hangableBlock){
-                BlockPos offset;
-                if(hitResult.getDirection().getAxis() == Direction.Axis.Y){
-                    offset = pos.relative(player.getDirection().getOpposite());
-                } else {
-                    offset = pos.relative(Direction.DOWN);
-                }
-                if(!level.getBlockState(offset).isAir()){
-                    return ItemInteractionResult.FAIL;
-                }
+        Item item = stack.getItem();
+        if (item instanceof BlockItem blockItem && blockItem.getBlock() instanceof HangableBlock hangableBlock) {
+            BlockPos offset;
+            if (hitResult.getDirection().getAxis() == Direction.Axis.Y) {
+                offset = pos.relative(player.getDirection().getOpposite());
+            } else {
+                offset = pos.relative(Direction.DOWN);
+            }
+            if (!level.getBlockState(offset).isAir()) {
+                return ItemInteractionResult.FAIL;
+            }
+            if (!level.isClientSide) {
                 Direction hangDirection = Direction.UP;
-                if(hitResult.getDirection().getAxis() == Direction.Axis.Y){
+                if (hitResult.getDirection().getAxis() == Direction.Axis.Y) {
                     hangDirection = player.getDirection();
                 }
-                level.setBlock(offset, hangableBlock.defaultBlockState()
-                        .setValue(HangableBlock.FACING, player.getDirection())
+                Direction facingDirection = hangableBlock.getLightFacing(hangDirection, player);
+                BlockState hangableBlockState = hangableBlock.defaultBlockState()
+                        .setValue(HangableBlock.FACING, facingDirection)
                         .setValue(HangableBlock.HANGING, true)
-                        .setValue(HangableBlock.HANG_DIRECTION, hangDirection), Block.UPDATE_CLIENTS);
+                        .setValue(HangableBlock.HANG_DIRECTION, hangDirection);
+                level.setBlock(offset, hangableBlockState, Block.UPDATE_ALL);
                 if (!player.isCreative()) {
-                    if (player.getItemInHand(hand).getCount() > 1) {
-                        player.getItemInHand(hand).setCount(player.getItemInHand(hand).getCount() - 1);
-                    } else {
-                        player.setItemInHand(hand, new ItemStack(Items.AIR));
-                    }
+                    stack.shrink(1);
                 }
-                return ItemInteractionResult.CONSUME;
+                hangableBlock.setPlacedBy(level, offset, hangableBlockState, player, stack);
             }
+            return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
     }

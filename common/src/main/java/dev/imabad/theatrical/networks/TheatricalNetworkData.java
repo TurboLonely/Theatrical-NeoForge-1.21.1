@@ -19,7 +19,6 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 public class TheatricalNetworkData extends SavedData {
-    private final Set<ServerPlayer> knownSenders = new HashSet<>();
     private final Map<UUID, TheatricalNetwork> networks = new HashMap<>();
     private static final String KEY = "dmx_networks";
     private static final SavedData.Factory<TheatricalNetworkData> factory = new Factory<>(

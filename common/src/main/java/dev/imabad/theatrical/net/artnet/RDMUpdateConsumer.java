@@ -37,23 +37,29 @@ public record RDMUpdateConsumer(UUID networkId, int universe, int newAddress, RD
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        Level level = context.getPlayer().level();
-        if(level.getServer() != null ) {
-            TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
-            if(network == null || !network.members().canSendDMX(context.getPlayer().getUUID())) {
-                Theatrical.LOGGER.info("{} tried to send an RDM update for a network that doesn't exist or isn't part of", context.getPlayer().getName().getString());
+        context.queue(() -> {
+            if (context.getPlayer() == null) {
                 return;
             }
-            BlockPos consumerPos = network.dmx().getConsumerPos(universe, dmxDevice);
-            if(consumerPos != null){
-                BlockEntity be = context.getPlayer().level().getBlockEntity(consumerPos);
-                if(be instanceof BaseDMXConsumerLightBlockEntity dmxConsumerLightBlock){
-                    dmxConsumerLightBlock.setChannelStartPoint(newAddress);
-                } else if(be instanceof RedstoneInterfaceBlockEntity redstoneInterfaceBlockEntity){
-                    redstoneInterfaceBlockEntity.setChannelStartPoint(newAddress);
+            Level level = context.getPlayer().level();
+            if (level.getServer() != null) {
+                TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
+                if (network == null || !network.members().canSendDMX(context.getPlayer().getUUID())) {
+                    Theatrical.LOGGER.debug("{} tried to send an RDM update for a network that doesn't exist or isn't part of", context.getPlayer().getName().getString());
+                    return;
+                }
+                int clampedAddress = Math.max(0, Math.min(newAddress, 512));
+                BlockPos consumerPos = network.dmx().getConsumerPos(universe, dmxDevice);
+                if (consumerPos != null && level.isLoaded(consumerPos)) {
+                    BlockEntity be = level.getBlockEntity(consumerPos);
+                    if (be instanceof BaseDMXConsumerLightBlockEntity dmxConsumerLightBlock) {
+                        dmxConsumerLightBlock.setChannelStartPoint(clampedAddress);
+                    } else if (be instanceof RedstoneInterfaceBlockEntity redstoneInterfaceBlockEntity) {
+                        redstoneInterfaceBlockEntity.setChannelStartPoint(clampedAddress);
+                    }
                 }
             }
-        }
+        });
     }
 
     @Override

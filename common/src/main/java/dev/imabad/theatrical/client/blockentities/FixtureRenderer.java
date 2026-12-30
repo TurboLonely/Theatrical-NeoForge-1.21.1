@@ -22,8 +22,6 @@ import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 
 public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements BlockEntityRenderer<T> {
-    private final Double beamOpacity = TheatricalConfig.INSTANCE.CLIENT.beamOpacity;
-
     public FixtureRenderer(BlockEntityRendererProvider.Context context) {
     }
     @Override
@@ -32,7 +30,7 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
         VertexConsumer vertexConsumer = multiBufferSource.getBuffer(RenderType.cutout());
         BlockState blockState = blockEntity.getBlockState();
         boolean isFlipped = blockEntity.isUpsideDown();
-        boolean isHanging = ((HangableBlock) blockState.getBlock()).isHanging(blockEntity.getLevel(), blockEntity.getBlockPos());
+        boolean isHanging = blockState.getValue(HangableBlock.HANGING);
         Direction facing = blockState.getValue(MovingLightBlock.FACING);
         renderModel(blockEntity, poseStack, vertexConsumer, facing, partialTick, isFlipped, blockState, isHanging, packedLight, packedOverlay);
         beforeRenderBeam(blockEntity, poseStack, vertexConsumer, multiBufferSource, facing, partialTick, isFlipped, blockState, isHanging, packedLight, packedOverlay);
@@ -45,11 +43,13 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
                     poseStack.translate(offset.x, offset.y, offset.z);
                     preparePoseStack(blockEntity, poseStack, facing, partialTick, isFlipped, blockState, isHanging);
                     VertexConsumer beamConsumer = bufferSource.getBuffer(TheatricalRenderTypes.BEAM);
-                    poseStack.translate(blockEntity.getFixture().getBeamStartPosition()[0], blockEntity.getFixture().getBeamStartPosition()[1], blockEntity.getFixture().getBeamStartPosition()[2]);
+                    float[] beamStart = blockEntity.getFixture().getBeamStartPosition();
+                    poseStack.translate(beamStart[0], beamStart[1], beamStart[2]);
                     float intensity = blockEntity.getIntensity();
                     int color = blockEntity.getColour();
                     if(color != 0) {
-                        renderLightBeam(beamConsumer, poseStack, blockEntity, partialTick, (float) ((intensity * beamOpacity) / 255f), blockEntity.getFixture().getBeamWidth(), (float) blockEntity.getDistance(), color);
+                        double opacity = TheatricalConfig.INSTANCE.CLIENT.beamOpacity;
+                        renderLightBeam(beamConsumer, poseStack, blockEntity, partialTick, (float) ((intensity * opacity) / 255f), blockEntity.getFixture().getBeamWidth(), (float) blockEntity.getDistance(), color);
                     }
                     poseStack.popPose();
                 }
@@ -73,7 +73,7 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
                                  int packedOverlay) {}
 
     public boolean shouldRenderBeam(T blockEntity){
-        return blockEntity.getIntensity() > 0 && blockEntity.getFixture().hasBeam();
+        return blockEntity.getIntensity() > 0 && blockEntity.getFixture().hasBeam() && blockEntity.getFixture().getBeamWidth() > 0.0f;
     }
 
     protected void minecraftRenderModel(PoseStack poseStack, VertexConsumer vertexConsumer, BlockState blockState, BakedModel model, int packedLight, int packedOverlay){
@@ -132,6 +132,9 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
 
     @Override
     public boolean shouldRender(T blockEntity, Vec3 cameraPos) {
-        return Vec3.atCenterOf(blockEntity.getBlockPos()).multiply(1.0, 0.0, 1.0).closerThan(cameraPos.multiply(1.0, 0.0, 1.0), this.getViewDistance());
+        double dx = (blockEntity.getBlockPos().getX() + 0.5) - cameraPos.x;
+        double dz = (blockEntity.getBlockPos().getZ() + 0.5) - cameraPos.z;
+        double viewDist = this.getViewDistance();
+        return dx * dx + dz * dz < viewDist * viewDist;
     }
 }

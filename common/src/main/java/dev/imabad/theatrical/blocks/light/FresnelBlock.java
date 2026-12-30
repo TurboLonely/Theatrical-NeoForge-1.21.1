@@ -11,7 +11,6 @@ import dev.imabad.theatrical.net.OpenScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -36,7 +35,7 @@ import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
-public class FresnelBlock extends BaseLightBlock {
+public class FresnelBlock extends BaseFocusableLightBlock {
 
     private static final MapCodec<FresnelBlock> CODEC = simpleCodec(FresnelBlock::new);
 
@@ -51,10 +50,9 @@ public class FresnelBlock extends BaseLightBlock {
                 .pushReaction(PushReaction.DESTROY), CODEC);
     }
 
-    public FresnelBlock(){
+    public FresnelBlock() {
         this(Properties.of());
     }
-
 
     @Nullable
     @Override
@@ -77,7 +75,7 @@ public class FresnelBlock extends BaseLightBlock {
 
     @Override
     public boolean canSurvive(BlockState blockState, LevelReader levelReader, BlockPos blockPos) {
-        if(blockState.getValue(HANGING)){
+        if (blockState.getValue(HANGING)) {
             return isHanging(levelReader, blockPos);
         }
         return !levelReader.getBlockState(blockPos.below()).isAir();
@@ -85,18 +83,18 @@ public class FresnelBlock extends BaseLightBlock {
 
     @Override
     public Direction getLightFacing(Direction hangDirection, Player placingPlayer) {
-        if(hangDirection == Direction.UP){
+        if (hangDirection == Direction.UP) {
             return placingPlayer.getDirection();
         }
         Direction playerFacing = placingPlayer.getDirection();
-        if(playerFacing.getAxis() == Direction.Axis.X){
-            if(playerFacing == Direction.WEST){
+        if (playerFacing.getAxis() == Direction.Axis.X) {
+            if (playerFacing == Direction.WEST) {
                 return Direction.SOUTH;
             } else {
                 return Direction.NORTH;
             }
         } else {
-            if(playerFacing == Direction.SOUTH){
+            if (playerFacing == Direction.SOUTH) {
                 return Direction.WEST;
             } else {
                 return Direction.EAST;
@@ -112,7 +110,7 @@ public class FresnelBlock extends BaseLightBlock {
 
     @Override
     public VoxelShape getVisualShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        if(context instanceof EntityCollisionContext entityCollisionContext && entityCollisionContext.getEntity() == null){
+        if (context instanceof EntityCollisionContext entityCollisionContext && entityCollisionContext.getEntity() == null) {
             return Shapes.empty();
         }
         return super.getVisualShape(state, level, pos, context);
@@ -120,16 +118,17 @@ public class FresnelBlock extends BaseLightBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if (level.isClientSide) {
-            if (player.isCrouching()) {
+        if (player.isCrouching()) {
+            if (level.isClientSide) {
                 if (TheatricalClient.DEBUG_BLOCKS.contains(pos)) {
                     TheatricalClient.DEBUG_BLOCKS.remove(pos);
                 } else {
                     TheatricalClient.DEBUG_BLOCKS.add(pos);
                 }
-                return InteractionResult.SUCCESS;
             }
-        } else {
+            return InteractionResult.SUCCESS;
+        }
+        if (!level.isClientSide) {
             NetworkManager.sendToPlayer((ServerPlayer) player, new OpenScreen(pos, TheatricalScreen.GENERIC_PAN_TILT));
         }
         return InteractionResult.SUCCESS;
@@ -137,7 +136,7 @@ public class FresnelBlock extends BaseLightBlock {
 
     @Override
     public void destroy(LevelAccessor level, BlockPos pos, BlockState state) {
-        if(level.isClientSide()) {
+        if (level.isClientSide()) {
             TheatricalClient.DEBUG_BLOCKS.remove(pos);
         }
         super.destroy(level, pos, state);

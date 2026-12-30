@@ -1,6 +1,5 @@
 package dev.imabad.theatrical;
 
-import dev.imabad.theatrical.net.artnet.NotifyConsumerChange;
 import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -12,7 +11,6 @@ public enum TheatricalScreen {
 
     GENERIC_DMX,
     BASIC_LIGHTING_DESK,
-    FRESNEL,
     GENERIC_PAN_TILT,
     ART_NET_INTERFACE;
 

@@ -11,11 +11,9 @@ import dev.imabad.theatrical.networks.TheatricalNetworkData;
 import dev.imabad.theatrical.items.Items;
 import dev.imabad.theatrical.util.UUIDUtil;
 import net.minecraft.core.BlockPos;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -111,8 +109,10 @@ public abstract class BaseLightBlock extends HangableBlock implements EntityBloc
                             itemInHand.set(DataComponents.CONFIGURATION_CARD_DATA.get(), data);
                         }
                         TheatricalNetworkData instance = TheatricalNetworkData.getInstance(level.getServer().overworld());
+                        TheatricalNetwork configuredNet = instance.getNetwork(consumerLightBlockEntity.getNetworkId());
+                        String netName = configuredNet != null ? configuredNet.name() : "Unknown";
                         player.sendSystemMessage(Component.translatable("item.configurationcard.success",
-                                instance.getNetwork(consumerLightBlockEntity.getNetworkId()).name(),
+                                netName,
                                 Integer.toString(consumerLightBlockEntity.getUniverse()),
                                 Integer.toString(consumerLightBlockEntity.getChannelStart()),
                                 Integer.toString(data.dmxAddress())));

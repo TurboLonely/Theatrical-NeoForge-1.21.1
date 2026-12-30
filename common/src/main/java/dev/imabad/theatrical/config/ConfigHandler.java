@@ -84,10 +84,13 @@ public class ConfigHandler {
     }
 
     private <T> void save(T config, File output){
+        if (config == null) {
+            return;
+        }
         Map<String, Object> yamlMap = new HashMap<>();
         magicWrite(config, yamlMap);
-        try {
-            yaml.dump(yamlMap, new FileWriter(output));
+        try (FileWriter writer = new FileWriter(output)) {
+            yaml.dump(yamlMap, writer);
         } catch(Exception e) {
             Theatrical.LOGGER.atError().setCause(e)
                 .setMessage("Error saving config {} to {}")
@@ -98,9 +101,11 @@ public class ConfigHandler {
     }
 
     private <T> void load(T config, File input){
-        try {
-            Map<String, Object> parsedYaml = yaml.load(new FileReader(input.getPath()));
-            magicLoad(config, parsedYaml);
+        try (FileReader reader = new FileReader(input.getPath())) {
+            Map<String, Object> parsedYaml = yaml.load(reader);
+            if (parsedYaml != null) {
+                magicLoad(config, parsedYaml);
+            }
         } catch (Exception e) {
             Theatrical.LOGGER.atError().setCause(e)
                 .setMessage("Error loading config {} from {}")
@@ -119,7 +124,7 @@ public class ConfigHandler {
                 String fieldName = annotation.name().length > 0 ? annotation.name()[0] : f.getName();
                 Class<?> fieldType = annotation.type().length > 0 ? annotation.type()[0] : f.getType();
                 if(!incomingStrings.contains(fieldName)){
-                    break;
+                    continue;
                 }
                 Object value = inputMap.get(fieldName);
                 if(annotation.maxValue().length > 0 || annotation.minValue().length > 0){
@@ -131,7 +136,7 @@ public class ConfigHandler {
                                 .addArgument(number)
                                 .addArgument(() -> annotation.maxValue()[0])
                                 .log();
-                            break;
+                            continue;
                         }
                         if(annotation.minValue().length > 0 && number.doubleValue() < Double.parseDouble(annotation.minValue()[0])){
                             Theatrical.LOGGER.atError()
@@ -140,7 +145,7 @@ public class ConfigHandler {
                                 .addArgument(number)
                                 .addArgument(() -> annotation.minValue()[0])
                                 .log();
-                            break;
+                            continue;
                         }
                     }
                 }

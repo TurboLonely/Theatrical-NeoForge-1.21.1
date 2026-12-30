@@ -13,35 +13,29 @@ import net.neoforged.neoforge.common.NeoForge;
 public class TheatricalNeoForgeClient {
 
     public static void init(IEventBus modBus) {
-        modBus.addListener((FMLClientSetupEvent clientSetup) -> {
-            TheatricalClient.init();
-            modBus.addListener((ModelEvent.RegisterAdditional additionalEvent) -> {
-                for(Fixture fixture : Fixtures.FIXTURES){
-                    if(fixture.getStaticModel() != null) {
-                        additionalEvent.register(ModelResourceLocation.standalone(fixture.getStaticModel()));
-                    }
-                    if(fixture.hasPanModel() && fixture.getPanModel() != null) {
-                        additionalEvent.register(ModelResourceLocation.standalone(fixture.getPanModel()));
-                    }
-                    if(fixture.hasTiltModel() && fixture.getTiltModel() != null) {
-                        additionalEvent.register(ModelResourceLocation.standalone(fixture.getTiltModel()));
-                    }
+        modBus.addListener((FMLClientSetupEvent clientSetup) -> TheatricalClient.init());
+        modBus.addListener((ModelEvent.RegisterAdditional additionalEvent) -> {
+            for (Fixture fixture : Fixtures.FIXTURES) {
+                if (fixture.getStaticModel() != null) {
+                    additionalEvent.register(ModelResourceLocation.standalone(fixture.getStaticModel()));
                 }
-            });
-            NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent renderLevelStageEvent) -> {
-                if (renderLevelStageEvent.getStage() == RenderLevelStageEvent.Stage.AFTER_TRIPWIRE_BLOCKS) {
-                    TheatricalClient.renderWorldLastAfterTripwire(renderLevelStageEvent.getLevelRenderer());
+                if (fixture.hasPanModel() && fixture.getPanModel() != null) {
+                    additionalEvent.register(ModelResourceLocation.standalone(fixture.getPanModel()));
                 }
-//                if(Platform.isDevelopmentEnvironment()) {
-                if(renderLevelStageEvent.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES){
-                    TheatricalClient.renderWorldLast(renderLevelStageEvent.getPoseStack(),
-                            renderLevelStageEvent.getProjectionMatrix(),
-                            renderLevelStageEvent.getCamera(),
-                            renderLevelStageEvent.getPartialTick().getGameTimeDeltaPartialTick(false));
+                if (fixture.hasTiltModel() && fixture.getTiltModel() != null) {
+                    additionalEvent.register(ModelResourceLocation.standalone(fixture.getTiltModel()));
                 }
-//                }
-            });
+            }
+        });
+        NeoForge.EVENT_BUS.addListener((RenderLevelStageEvent renderLevelStageEvent) -> {
+            if (renderLevelStageEvent.getStage() == RenderLevelStageEvent.Stage.AFTER_TRIPWIRE_BLOCKS) {
+                TheatricalClient.renderWorldLastAfterTripwire(renderLevelStageEvent.getLevelRenderer());
+            } else if (renderLevelStageEvent.getStage() == RenderLevelStageEvent.Stage.AFTER_PARTICLES) {
+                TheatricalClient.renderWorldLast(renderLevelStageEvent.getPoseStack(),
+                        renderLevelStageEvent.getProjectionMatrix(),
+                        renderLevelStageEvent.getCamera(),
+                        renderLevelStageEvent.getPartialTick().getGameTimeDeltaPartialTick(false));
+            }
         });
     }
-
 }

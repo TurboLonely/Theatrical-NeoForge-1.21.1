@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 
@@ -35,7 +36,9 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
         if(deviceId != null) {
             compoundTag.putByteArray("deviceId", deviceId.toBytes());
         }
-        compoundTag.putUUID("network", networkId);
+        if (networkId != null) {
+            compoundTag.putUUID("network", networkId);
+        }
     }
 
     @Override
@@ -63,7 +66,9 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
         }
         deviceId = new RDMDeviceId(Constants.MANUFACTURER_ID, bytes);
         setChanged();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     @Override
@@ -153,13 +158,16 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
     }
 
     public void setNetworkId(UUID networkId) {
-        if(networkId == this.networkId){
+        UUID safeId = networkId != null ? networkId : UUIDUtil.NULL;
+        if (Objects.equals(safeId, this.networkId)) {
             return;
         }
         removeConsumer();
-        this.networkId = networkId;
+        this.networkId = safeId;
         addConsumer();
         setChanged();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 }

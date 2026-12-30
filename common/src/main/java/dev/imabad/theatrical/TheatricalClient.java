@@ -105,14 +105,15 @@ public class TheatricalClient {
         PoseStack.Pose last = poseStack.last();
         consumer.addVertex(matrix4f, (float) origin.x, (float) origin.y, (float) origin.z)
                         .setColor(255, 255, 255, 255)
-                                .setNormal(last, 0 ,0 ,0);
+                        .setNormal(last, (float) viewVector.x, (float) viewVector.y, (float) viewVector.z);
         consumer.addVertex(matrix4f, (float) destination.x, (float) destination.y, (float) destination.z)
                 .setColor(255, 255, 255, 255)
-                .setNormal(last, 0 ,0 ,0);
+                .setNormal(last, (float) viewVector.x, (float) viewVector.y, (float) viewVector.z);
         return new float[]{be.getTilt(), be.getPan()};
     }
 
     public static void onWorldClose(){
+        DEBUG_BLOCKS.clear();
         artNetManager.shutdownAll();
         ArtNetToNetworkClientData.unload();
     }
@@ -191,8 +192,11 @@ public class TheatricalClient {
     public static void handleConsumerChange(NotifyConsumerChange notifyConsumerChange){
         if(TheatricalConfig.INSTANCE.CLIENT.artnetEnabled){
             TheatricalArtNetClient artNetClient = getArtNetManager().getClient();
-            if(TheatricalConfig.INSTANCE.CLIENT.universes.containsKey(notifyConsumerChange.universe())){
-                UniverseConfig universeConfig = TheatricalConfig.INSTANCE.CLIENT.universes.get(notifyConsumerChange.universe());
+            if (artNetClient == null) {
+                return;
+            }
+            UniverseConfig universeConfig = TheatricalConfig.INSTANCE.CLIENT.universes.get(notifyConsumerChange.universe());
+            if(universeConfig != null && universeConfig.enabled){
                 DMXDevice dmxDevice = notifyConsumerChange.dmxDevice();
                 if(notifyConsumerChange.changeType() == NotifyConsumerChange.ChangeType.ADD){
                     artNetClient.addDevice((short) universeConfig.subnet,(short)  universeConfig.universe, dmxDevice.getDeviceId(), dmxDevice);
@@ -208,8 +212,11 @@ public class TheatricalClient {
     public static void handleListConsumers(ListConsumers listConsumers){
         if(TheatricalConfig.INSTANCE.CLIENT.artnetEnabled) {
             TheatricalArtNetClient artNetClient = getArtNetManager().getClient();
-            if(TheatricalConfig.INSTANCE.CLIENT.universes.containsKey(listConsumers.universe())) {
-                UniverseConfig universeConfig = TheatricalConfig.INSTANCE.CLIENT.universes.get(listConsumers.universe());
+            if (artNetClient == null) {
+                return;
+            }
+            UniverseConfig universeConfig = TheatricalConfig.INSTANCE.CLIENT.universes.get(listConsumers.universe());
+            if(universeConfig != null && universeConfig.enabled) {
                 for (DMXDevice dmxDevice : listConsumers.dmxDevices()) {
                     artNetClient.addDevice((short) universeConfig.subnet, (short) universeConfig.universe, dmxDevice.getDeviceId(), dmxDevice);
                 }

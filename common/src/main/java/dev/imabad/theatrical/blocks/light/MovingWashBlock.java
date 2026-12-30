@@ -1,7 +1,6 @@
 package dev.imabad.theatrical.blocks.light;
 
 import com.mojang.serialization.MapCodec;
-import com.mojang.serialization.codecs.RecordCodecBuilder;
 import dev.architectury.networking.NetworkManager;
 import dev.imabad.theatrical.TheatricalClient;
 import dev.imabad.theatrical.TheatricalScreen;
@@ -12,7 +11,6 @@ import dev.imabad.theatrical.net.OpenScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.context.BlockPlaceContext;
@@ -35,7 +33,6 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.EntityCollisionContext;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import org.apache.logging.log4j.core.jmx.Server;
 import org.jetbrains.annotations.Nullable;
 
 public class MovingWashBlock extends BaseLightBlock {
@@ -109,16 +106,17 @@ public class MovingWashBlock extends BaseLightBlock {
 
     @Override
     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-        if (level.isClientSide) {
-            if (player.isCrouching()) {
+        if (player.isCrouching()) {
+            if (level.isClientSide) {
                 if (TheatricalClient.DEBUG_BLOCKS.contains(pos)) {
                     TheatricalClient.DEBUG_BLOCKS.remove(pos);
                 } else {
                     TheatricalClient.DEBUG_BLOCKS.add(pos);
                 }
-                return InteractionResult.SUCCESS;
             }
-        } else {
+            return InteractionResult.SUCCESS;
+        }
+        if (!level.isClientSide) {
             NetworkManager.sendToPlayer((ServerPlayer) player, new OpenScreen(pos, TheatricalScreen.GENERIC_DMX));
         }
         return InteractionResult.SUCCESS;

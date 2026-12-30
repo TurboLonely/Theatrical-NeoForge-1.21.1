@@ -29,7 +29,7 @@ public abstract class LevelRendererMixin {
         // empty, so bail out before the block state lookup and the section scan - the result is provably unchanged.
         if (!LightManager.hasLightSources())
             return;
-        if (!world.getBlockState(pos).isSolidRender(world, pos))
+        if (!state.isSolidRender(world, pos))
             cir.setReturnValue(LightManager.getLightmapWithDynamicLight(pos, cir.getReturnValue()));
     }
 }

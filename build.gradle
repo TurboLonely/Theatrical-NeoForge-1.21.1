@@ -74,6 +74,7 @@ subprojects {
 }
 
 allprojects {
-    version = "${rootProject.mod_version}.${System.getenv("GITHUB_RUN_NUMBER") ?: 9999}+mc${rootProject.minecraft_version}"
+    def runNum = System.getenv("GITHUB_RUN_NUMBER")
+    version = runNum ? "${rootProject.mod_version}.${runNum}+mc${rootProject.minecraft_version}" : "${rootProject.mod_version}+mc${rootProject.minecraft_version}"
     group = rootProject.maven_group
 }

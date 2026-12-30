@@ -169,13 +169,20 @@ public class NetworkCommand {
     private static int createNetwork(CommandContext<CommandSourceStack> context) {
         String newName = StringArgumentType.getString(context, "name");
         TheatricalNetworkMode mode = DMXNetworkModeArgument.getMode(context, "mode");
-        TheatricalNetwork network = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld()).createNetwork(newName, mode);
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
+        TheatricalNetwork network = data.createNetwork(newName, mode);
         if (context.getSource().isPlayer()) {
-            network.members().addMember(context.getSource().getPlayer().getUUID(), TheatricalNetworkMemberRole.ADMIN);
+            ServerPlayer creator = context.getSource().getPlayer();
+            if (creator != null) {
+                network.members().addMember(creator.getUUID(), TheatricalNetworkMemberRole.ADMIN);
+                if (network.mode() != TheatricalNetworkMode.PUBLIC) {
+                    data.notifyNetworks(creator);
+                }
+            }
         }
         if (network.mode() == TheatricalNetworkMode.PUBLIC) {
             for (ServerPlayer player : context.getSource().getServer().getPlayerList().getPlayers()) {
-                TheatricalNetworkData.getInstance(context.getSource().getServer().overworld()).notifyNetworks(player);
+                data.notifyNetworks(player);
             }
         }
         context.getSource().sendSuccess(() -> Component.translatable("commands.network.created"), false);
@@ -185,6 +192,12 @@ public class NetworkCommand {
 
     private static int listNetworkMembers(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
+        if (!isSourceOperator(context)) {
+            ServerPlayer player = context.getSource().getPlayer();
+            if (player == null || (!theatricalNetwork.members().isMember(player.getUUID()) && theatricalNetwork.mode() != TheatricalNetworkMode.PUBLIC)) {
+                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
+            }
+        }
         GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
         List<String> list = theatricalNetwork.members().members()
                 .stream().map(TheatricalNetworkMember::playerId)
@@ -225,6 +238,8 @@ public class NetworkCommand {
                     TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(serverPlayer);
                 }
                 i++;
+            } else {
+                context.getSource().sendFailure(Component.translatable("commands.network.members.add.failed"));
             }
         }
         return i;
@@ -311,9 +326,9 @@ public class NetworkCommand {
                 getInstance(context.getSource().getServer().overworld());
         if (isSourceOperator(context)) {
             return instance.getAllNetworks();
-        } else {
-            return instance.getNetworksForPlayer(context.getSource().getPlayer().getUUID());
         }
+        ServerPlayer player = context.getSource().getPlayer();
+        return player != null ? instance.getNetworksForPlayer(player.getUUID()) : Collections.emptyList();
     }
 
     private static int listNetworks(CommandContext<CommandSourceStack> context) {
@@ -324,8 +339,10 @@ public class NetworkCommand {
             networks = instance.getAllNetworks().stream()
                     .map(TheatricalNetwork::name).collect(Collectors.toList());
         } else {
-            networks = instance.getNetworksForPlayer(context.getSource().getPlayer().getUUID()).stream()
-                    .map(TheatricalNetwork::name).collect(Collectors.toList());
+            ServerPlayer player = context.getSource().getPlayer();
+            networks = player != null
+                    ? instance.getNetworksForPlayer(player.getUUID()).stream().map(TheatricalNetwork::name).collect(Collectors.toList())
+                    : Collections.emptyList();
         }
         context.getSource().sendSuccess(() -> Component.translatable("commands.networks",
                 networks.size(), String.join(", ", networks)), false);

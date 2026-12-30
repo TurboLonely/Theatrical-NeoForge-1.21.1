@@ -13,11 +13,13 @@ public interface TheatricalNet {
     static void init(){
         // S2C
         registerS2C(ListConsumers.TYPE, ListConsumers.STREAM_CODEC, ListConsumers::handle);
+        registerS2C(NotifyConsumerChange.TYPE, NotifyConsumerChange.STREAM_CODEC, NotifyConsumerChange::handle);
         registerS2C(NotifyNetworks.TYPE, NotifyNetworks.STREAM_CODEC, NotifyNetworks::handle);
         registerS2C(OpenScreen.TYPE, OpenScreen.STREAM_CODEC, OpenScreen::handle);
 
         // C2S
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, SendArtNetData.TYPE, SendArtNetData.STREAM_CODEC, SendArtNetData::handle);
+        NetworkManager.registerReceiver(NetworkManager.Side.C2S, UpdateArtNetInterface.TYPE, UpdateArtNetInterface.STREAM_CODEC, UpdateArtNetInterface::handle);
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, UpdateDMXFixture.TYPE, UpdateDMXFixture.STREAM_CODEC, UpdateDMXFixture::handle);
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, UpdateFixturePosition.TYPE, UpdateFixturePosition.STREAM_CODEC, UpdateFixturePosition::handle);
         NetworkManager.registerReceiver(NetworkManager.Side.C2S, RDMUpdateConsumer.TYPE, RDMUpdateConsumer.STREAM_CODEC, RDMUpdateConsumer::handle);

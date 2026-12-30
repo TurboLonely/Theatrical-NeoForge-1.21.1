@@ -3,8 +3,6 @@ package dev.imabad.theatrical.neoforge.mixin;
 import dev.imabad.theatrical.blockentities.light.BaseLightBlockEntity;
 import dev.imabad.theatrical.client.blockentities.FixtureRenderer;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.entity.BeaconBlockEntity;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
 import net.neoforged.neoforge.client.extensions.IBlockEntityRendererExtension;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,9 +12,11 @@ public class FixtureRendererMixin implements IBlockEntityRendererExtension<BaseL
     @Override
     public AABB getRenderBoundingBox(BaseLightBlockEntity blockEntity) {
         BlockPos pos = blockEntity.getBlockPos();
-        if(blockEntity.getEmissionBlock() != null) {
-            return AABB.encapsulatingFullBlocks(pos, blockEntity.getEmissionBlock());
+        BlockPos emission = blockEntity.getEmissionBlock();
+        if (emission != null && blockEntity.getIntensity() > 0) {
+            double inflate = Math.max(1.5, blockEntity.getLightSpread());
+            return AABB.encapsulatingFullBlocks(pos, emission).inflate(inflate);
         }
-        return AABB.of(new BoundingBox(pos));
+        return new AABB(pos);
     }
 }

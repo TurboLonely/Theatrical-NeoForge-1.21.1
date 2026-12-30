@@ -89,10 +89,11 @@ public class BasicLightingConsoleRenderer implements BlockEntityRenderer<BasicLi
 
     public void renderLine(PoseStack stack, double x, double y, VertexConsumer vertexBuilder){
         stack.pushPose();
-        Matrix4f m = stack.last().pose();
         stack.translate(x / 16D, 3 / 16D,  y / 16D);
-        vertexBuilder.addVertex(m, 0, 0, 0).setColor(0, 0, 0, 255).setNormal(0, 0, 0);
-        vertexBuilder.addVertex(m, 0, 0, -(3 / 16F)).setColor(0, 0, 0, 255).setNormal(0, 0, 0);
+        PoseStack.Pose last = stack.last();
+        Matrix4f m = last.pose();
+        vertexBuilder.addVertex(m, 0, 0, 0).setColor(0, 0, 0, 255).setNormal(last, 0, 0, -1);
+        vertexBuilder.addVertex(m, 0, 0, -(3 / 16F)).setColor(0, 0, 0, 255).setNormal(last, 0, 0, -1);
         stack.popPose();
     }
 

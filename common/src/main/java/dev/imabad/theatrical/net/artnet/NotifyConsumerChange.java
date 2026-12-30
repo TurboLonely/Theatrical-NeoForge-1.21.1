@@ -1,11 +1,11 @@
 package dev.imabad.theatrical.net.artnet;
 
 import dev.architectury.networking.NetworkManager;
+import dev.architectury.utils.Env;
 import dev.imabad.theatrical.Theatrical;
 import dev.imabad.theatrical.TheatricalClient;
 import dev.imabad.theatrical.dmx.DMXDevice;
 import io.netty.buffer.ByteBuf;
-import net.fabricmc.api.EnvType;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -50,10 +50,9 @@ public record NotifyConsumerChange(int universe, ChangeType changeType, DMXDevic
     }
 
 
-//    @Override
     public void handle(NetworkManager.PacketContext context) {
-        if (context.getEnv() == EnvType.CLIENT) {
-            TheatricalClient.handleConsumerChange(this);
+        if (context.getEnvironment() == Env.CLIENT) {
+            context.queue(() -> TheatricalClient.handleConsumerChange(this));
         }
     }
 }

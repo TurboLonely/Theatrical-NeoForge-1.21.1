@@ -29,13 +29,12 @@ public final class TheatricalNetworkMember {
         if (obj == this) return true;
         if (obj == null || obj.getClass() != this.getClass()) return false;
         var that = (TheatricalNetworkMember) obj;
-        return Objects.equals(this.playerId, that.playerId) &&
-                Objects.equals(this.role, that.role);
+        return Objects.equals(this.playerId, that.playerId);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(playerId, role);
+        return Objects.hash(playerId);
     }
 
     @Override

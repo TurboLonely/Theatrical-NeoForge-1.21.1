@@ -33,25 +33,33 @@ public record RequestConsumers(UUID networkId, int universe) implements CustomPa
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        Level level = context.getPlayer().level();
-        if(level.getServer() != null ) {
-            TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
-            if(network != null && network.members().isMember(context.getPlayer().getUUID())){
-                List<DMXDevice> devices = new ArrayList<>();
-                Collection<DMXConsumer> consumers = network.dmx().getConsumers(universe);
-                if(consumers == null){
-                    return;
-                }
-                consumers.forEach(consumer -> {
-                    devices.add(new DMXDevice(consumer.getDeviceId(), consumer.getChannelStart(),
-                            consumer.getChannelCount(), consumer.getDeviceTypeId(), consumer.getActivePersonality(), consumer.getModelName(),
-                            consumer.getFixtureId()));
-                });
-                NetworkManager.sendToPlayer((ServerPlayer) context.getPlayer(),  new ListConsumers(universe, devices));
-            }else {
-                Theatrical.LOGGER.info("{} tried to request data about a network that does not exist", context.getPlayer().getName().getString());
+        context.queue(() -> {
+            if (!(context.getPlayer() instanceof ServerPlayer serverPlayer)) {
+                return;
             }
-        }
+            Level level = serverPlayer.level();
+            if (level.getServer() != null) {
+                TheatricalNetwork network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
+                if (network != null && network.members().isMember(serverPlayer.getUUID())) {
+                    network.dmx().addSender(serverPlayer);
+                    Collection<DMXConsumer> consumers = network.dmx().getConsumers(universe);
+                    if (consumers == null) {
+                        return;
+                    }
+                    List<DMXDevice> devices = new ArrayList<>(consumers.size());
+                    for (DMXConsumer consumer : consumers) {
+                        if (consumer.getDeviceId() != null) {
+                            devices.add(new DMXDevice(consumer.getDeviceId(), consumer.getChannelStart(),
+                                    consumer.getChannelCount(), consumer.getDeviceTypeId(), consumer.getActivePersonality(), consumer.getModelName(),
+                                    consumer.getFixtureId()));
+                        }
+                    }
+                    NetworkManager.sendToPlayer(serverPlayer, new ListConsumers(universe, devices));
+                } else {
+                    Theatrical.LOGGER.debug("{} tried to request data about a network that does not exist", serverPlayer.getName().getString());
+                }
+            }
+        });
     }
 
     @Override

@@ -3,11 +3,9 @@ package dev.imabad.theatrical.client;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.Camera;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.util.Tuple;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 
 public class LazyRenderers {
@@ -18,30 +16,49 @@ public class LazyRenderers {
     }
 
     private static final List<LazyRenderer> renderers = new ArrayList<>();
+    private static double[] distances = new double[64];
+    private static int[] order = new int[64];
 
-    public static void addLazyRender(LazyRenderer renderer){
+    public static void addLazyRender(LazyRenderer renderer) {
         renderers.add(renderer);
     }
 
-    public static void doRender(Camera camera, PoseStack poseStack, MultiBufferSource.BufferSource renderer,float partialTick){
-        if(!renderers.isEmpty()){
-            if(renderers.size() == 1){
-                LazyRenderer first = renderers.get(0);
-                first.render(renderer, poseStack, camera, partialTick);
+    public static void doRender(Camera camera, PoseStack poseStack, MultiBufferSource.BufferSource renderer, float partialTick) {
+        int count = renderers.size();
+        if (count == 0) {
+            return;
+        }
+        try {
+            if (count == 1) {
+                renderers.get(0).render(renderer, poseStack, camera, partialTick);
             } else {
-                List<Tuple<LazyRenderer, Double>> distanced = new ArrayList<>();
-                for (LazyRenderer lazyRenderer : renderers) {
-                    distanced.add(new Tuple<>(lazyRenderer, camera.getPosition().distanceToSqr(lazyRenderer.getPos(partialTick))));
+                if (distances.length < count) {
+                    distances = new double[count];
+                    order = new int[count];
                 }
-                distanced.sort(Comparator.comparingDouble(t -> -t.getB()));
-                for (Tuple<LazyRenderer, Double> lazyRendererDoubleTuple : distanced) {
-                    LazyRenderer a = lazyRendererDoubleTuple.getA();
-                    a.render(renderer, poseStack, camera, partialTick);
+                Vec3 camPos = camera.getPosition();
+                for (int i = 0; i < count; i++) {
+                    distances[i] = camPos.distanceToSqr(renderers.get(i).getPos(partialTick));
+                    order[i] = i;
+                }
+                // Insertion sort descending by squared distance (far-to-near, zero boxing/allocations).
+                for (int i = 1; i < count; i++) {
+                    int keyIdx = order[i];
+                    double keyDist = distances[keyIdx];
+                    int j = i - 1;
+                    while (j >= 0 && distances[order[j]] < keyDist) {
+                        order[j + 1] = order[j];
+                        j--;
+                    }
+                    order[j + 1] = keyIdx;
+                }
+                for (int i = 0; i < count; i++) {
+                    renderers.get(order[i]).render(renderer, poseStack, camera, partialTick);
                 }
             }
             renderer.endBatch();
+        } finally {
             renderers.clear();
         }
     }
-
 }

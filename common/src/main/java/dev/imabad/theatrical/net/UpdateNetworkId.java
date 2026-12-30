@@ -26,10 +26,26 @@ public record UpdateNetworkId(BlockPos blockPos, UUID networkId) implements Cust
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        BlockEntity be = context.getPlayer().level().getBlockEntity(blockPos);
-        if(be instanceof BelongsToNetwork belongsToNetwork){
-            belongsToNetwork.setNetworkId(networkId);
-        }
+        context.queue(() -> {
+            var player = context.getPlayer();
+            if (player == null) {
+                return;
+            }
+            var level = player.level();
+            if (!level.isLoaded(blockPos)) {
+                return;
+            }
+            BlockEntity be = level.getBlockEntity(blockPos);
+            if (be instanceof BelongsToNetwork belongsToNetwork) {
+                if (!UpdateDMXFixture.canConfigure(player, level, blockPos, belongsToNetwork.getNetworkId())) {
+                    return;
+                }
+                if (!UpdateDMXFixture.canConfigure(player, level, blockPos, networkId)) {
+                    return;
+                }
+                belongsToNetwork.setNetworkId(networkId);
+            }
+        });
     }
 
     @Override

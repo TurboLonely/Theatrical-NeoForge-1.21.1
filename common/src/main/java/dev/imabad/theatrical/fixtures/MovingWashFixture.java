@@ -31,7 +31,9 @@ public class MovingWashFixture extends Fixture {
 
     private final float[] tiltRotation = new float[]{0.5F, .8F, .5F};
     private final float[] panRotation = new float[]{0.5F, .5F, .5F};
-//    private final float[] beamStartPosition = new float[]{0.5F, -0.8F, 0F};
+    private static final float[] BEAM_START_POSITION = new float[]{0.7F, 0.8F, 0.4F};
+    private static final float[] TRANSFORM_UP = new float[]{0, .5f, 0};
+    private static final float[] TRANSFORM_DEFAULT = new float[]{0, -0.35F, 0};
 
 
     @Override
@@ -61,7 +63,12 @@ public class MovingWashFixture extends Fixture {
 
     @Override
     public float[] getBeamStartPosition() {
-        return new float[]{0.7F, 0.8F, 0.4F};
+        return BEAM_START_POSITION;
+    }
+
+    @Override
+    public boolean hasBeam() {
+        return false;
     }
 
     @Override
@@ -86,10 +93,10 @@ public class MovingWashFixture extends Fixture {
 
     @Override
     public float[] getTransforms(BlockState fixtureBlockState, BlockState supportBlockState) {
-        if(fixtureBlockState.getValue(BaseLightBlock.HANG_DIRECTION) == Direction.UP){
-            return new float[]{0, .5f, 0};
+        if (fixtureBlockState.getValue(BaseLightBlock.HANG_DIRECTION) == Direction.UP) {
+            return TRANSFORM_UP;
         }
-        return new float[]{0, -0.35F, 0};
+        return TRANSFORM_DEFAULT;
     }
 
     @Override

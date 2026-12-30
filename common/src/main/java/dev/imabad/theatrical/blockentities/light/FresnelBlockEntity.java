@@ -1,24 +1,62 @@
 package dev.imabad.theatrical.blockentities.light;
 
 import dev.imabad.theatrical.api.Fixture;
+import dev.imabad.theatrical.api.FocusableFixture;
 import dev.imabad.theatrical.blockentities.BlockEntities;
+import dev.imabad.theatrical.blocks.light.BaseLightBlock;
 import dev.imabad.theatrical.fixtures.Fixtures;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
+public class FresnelBlockEntity extends BaseDMXConsumerLightBlockEntity implements FocusableFixture {
 
-public class FresnelBlockEntity extends BaseDMXConsumerLightBlockEntity {
+    @Nullable
+    private Entity trackingEntity;
 
     public FresnelBlockEntity(BlockPos pos, BlockState state) {
         super(BlockEntities.LED_FRESNEL.get(), pos, state);
         setChannelCount(4);
     }
+
     @Override
     public Fixture getFixture() {
         return Fixtures.LED_FRESNEL.get();
+    }
+
+    @Override
+    public void tick() {
+        if (trackingEntity == null || level == null || level.isClientSide()) {
+            return;
+        }
+        if (!trackingEntity.isAlive() || trackingEntity.isRemoved() || trackingEntity.level() != this.level) {
+            trackingEntity = null;
+            return;
+        }
+        double cx = getOwnerPos().getX() + 0.5;
+        double cy = getOwnerPos().getY() + 0.5;
+        double cz = getOwnerPos().getZ() + 0.5;
+        double dx = cx - trackingEntity.getX();
+        double dz = cz - trackingEntity.getZ();
+        double horizDist = Math.hypot(dx, dz);
+        double height = cy - trackingEntity.getEyeY();
+        int calculatedTilt = -(int) Math.round(Math.toDegrees(Math.atan2(height, horizDist)));
+
+        Direction facing = getBlockState().getValue(BaseLightBlock.FACING);
+        int rawPan = (int) Math.round(Math.toDegrees(Math.atan2(dx, dz))) - (int) facing.toYRot();
+        int targetPan = -rawPan;
+        while (targetPan < -180) targetPan += 360;
+        while (targetPan > 180) targetPan -= 360;
+
+        if (this.pan != targetPan || this.tilt != calculatedTilt) {
+            setPan(targetPan);
+            setTilt(calculatedTilt);
+            markAsDirty();
+        }
     }
 
     @Override
@@ -29,37 +67,22 @@ public class FresnelBlockEntity extends BaseDMXConsumerLightBlockEntity {
     @Override
     public void consume(byte[] dmxValues) {
         int start = this.getChannelStart() > 0 ? this.getChannelStart() - 1 : 0;
-        byte[] ourValues = Arrays.copyOfRange(dmxValues, start,
-                start+ this.getChannelCount());
-        if(ourValues.length < 4){
+        if (dmxValues == null || start < 0 || start + 4 > dmxValues.length) {
             return;
         }
-        if(this.storePrev()){
-            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
-        }
-        boolean hasUpdated = false;
-        int newIntensity = convertByteToInt(ourValues[0]);
-        if(intensity != newIntensity){
+        int newIntensity = convertByteToInt(dmxValues[start]);
+        int newRed = convertByteToInt(dmxValues[start + 1]);
+        int newGreen = convertByteToInt(dmxValues[start + 2]);
+        int newBlue = convertByteToInt(dmxValues[start + 3]);
+        if (intensity != newIntensity || red != newRed || green != newGreen || blue != newBlue) {
+            this.storePrev();
             intensity = newIntensity;
-            hasUpdated = true;
-        }
-        int newRed = convertByteToInt(ourValues[1]);
-        if(red != newRed) {
             red = newRed;
-            hasUpdated = true;
-        }
-        int newGreen = convertByteToInt(ourValues[2]);
-        if(green != newGreen){
             green = newGreen;
-            hasUpdated = true;
-        }
-        int newBlue = convertByteToInt(ourValues[3]);
-        if(blue != newBlue){
             blue = newBlue;
-            hasUpdated = true;
-        }
-        if(hasUpdated) {
-            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            if (level != null) {
+                level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            }
             setChanged();
         }
     }
@@ -86,11 +109,20 @@ public class FresnelBlockEntity extends BaseDMXConsumerLightBlockEntity {
 
     @Override
     public String getTranslationKey() {
-        return "block.theatrical.fresnel";
+        return "block.theatrical.led_fresnel";
     }
 
     public int convertByteToInt(byte val) {
         return Byte.toUnsignedInt(val);
     }
 
+    @Override
+    public void setTrackingEntity(@Nullable Entity entity) {
+        this.trackingEntity = entity;
+    }
+
+    @Override
+    public @Nullable Entity getTrackingEntity() {
+        return trackingEntity;
+    }
 }

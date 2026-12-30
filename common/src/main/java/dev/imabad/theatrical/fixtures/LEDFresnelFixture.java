@@ -29,6 +29,7 @@ public class LEDFresnelFixture extends Fixture {
     private final float[] tiltRotation = new float[]{0.5F, .3F, .39F};
     private final float[] panRotation = new float[]{0.5F, 0F, .41F};
     private final float[] beamStartPosition = new float[]{0.5F, 0.24F, 0.1F};
+    private static final float[] TRANSFORM_UP = new float[]{0, 0.5F, 0};
 
     @Override
     public ResourceLocation getTiltModel() {
@@ -82,10 +83,7 @@ public class LEDFresnelFixture extends Fixture {
 
     @Override
     public float[] getTransforms(BlockState fixtureBlockState, BlockState supportBlockState) {
-        if(fixtureBlockState.getValue(BaseLightBlock.HANG_DIRECTION) == Direction.UP){
-            return new float[]{0, .5f, 0};
-        }
-        return new float[]{0, 0.5F, 0};
+        return TRANSFORM_UP;
     }
 
     @Override

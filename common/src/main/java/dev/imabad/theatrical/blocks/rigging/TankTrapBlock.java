@@ -4,7 +4,6 @@ import dev.imabad.theatrical.blocks.Blocks;
 import dev.imabad.theatrical.items.Items;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -25,8 +24,9 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 public class TankTrapBlock extends Block {
 
     public static final BooleanProperty HAS_PIPE = BooleanProperty.create("has_pipe");
-    private final VoxelShape SIMPLE_BOX = Shapes.create(new AABB(0, 0, 0, 1, 0.2, 1));
-    private final VoxelShape PIPE = Shapes.create(new AABB(0.4, 0, 0.4, 0.6, 1, 0.6));
+    private static final VoxelShape SIMPLE_BOX = Shapes.create(new AABB(0, 0, 0, 1, 0.2, 1));
+    private static final VoxelShape PIPE = Shapes.create(new AABB(0.4, 0, 0.4, 0.6, 1, 0.6));
+    private static final VoxelShape WITH_PIPE_BOX = Shapes.or(SIMPLE_BOX, PIPE);
     public TankTrapBlock() {
         super(Properties.of()
                 .requiresCorrectToolForDrops()
@@ -40,7 +40,7 @@ public class TankTrapBlock extends Block {
 
     @Override
     public VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
-        return state.getValue(HAS_PIPE) ? Shapes.or(SIMPLE_BOX, PIPE) : SIMPLE_BOX;
+        return state.getValue(HAS_PIPE) ? WITH_PIPE_BOX : SIMPLE_BOX;
     }
 
     @Override
@@ -50,18 +50,14 @@ public class TankTrapBlock extends Block {
 
     @Override
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
-        if(!level.isClientSide && player.getItemInHand(hand).is(Items.PIPE.get())){
-            if(!state.getValue(HAS_PIPE)){
-                level.setBlock(pos, state.setValue(HAS_PIPE, true), Block.UPDATE_CLIENTS);
+        if (stack.is(Items.PIPE.get()) && !state.getValue(HAS_PIPE)) {
+            if (!level.isClientSide) {
+                level.setBlock(pos, state.setValue(HAS_PIPE, true), Block.UPDATE_ALL);
                 if (!player.isCreative()) {
-                    if (player.getItemInHand(hand).getCount() > 1) {
-                        player.getItemInHand(hand).setCount(player.getItemInHand(hand).getCount() - 1);
-                    } else {
-                        player.setItemInHand(hand, new ItemStack(net.minecraft.world.item.Items.AIR));
-                    }
+                    stack.shrink(1);
                 }
-                return ItemInteractionResult.SUCCESS;
             }
+            return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }
         return super.useItemOn(stack, state, level, pos, player, hand, hitResult);
     }

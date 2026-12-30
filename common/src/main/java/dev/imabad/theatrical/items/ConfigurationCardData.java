@@ -40,8 +40,9 @@ public record ConfigurationCardData(UUID network, int dmxUniverse, int dmxAddres
     }
 
     public ConfigurationCardData increment(int amountToIncrement){
+        int nextAddress = Math.max(1, Math.min(512, dmxAddress + amountToIncrement));
         return new ConfigurationCardData(
-                network, dmxUniverse, dmxAddress + amountToIncrement, autoIncrement, universeEnabled, addressEnabled
+                network, dmxUniverse, nextAddress, autoIncrement, universeEnabled, addressEnabled
         );
     }
 

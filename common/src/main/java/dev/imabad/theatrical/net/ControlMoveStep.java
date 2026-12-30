@@ -24,14 +24,27 @@ public record ControlMoveStep(BlockPos blockPos, boolean forward) implements Cus
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        BlockEntity be = context.getPlayer().level().getBlockEntity(blockPos);
-        if(be instanceof BasicLightingDeskBlockEntity lightingDeskBlock){
-            if(forward) {
-                lightingDeskBlock.moveForward();
-            } else {
-                lightingDeskBlock.moveBack();
+        context.queue(() -> {
+            var player = context.getPlayer();
+            if (player == null) {
+                return;
             }
-        }
+            var level = player.level();
+            if (!level.isLoaded(blockPos)) {
+                return;
+            }
+            BlockEntity be = level.getBlockEntity(blockPos);
+            if (be instanceof BasicLightingDeskBlockEntity lightingDeskBlock) {
+                if (!UpdateDMXFixture.canConfigure(player, level, blockPos, lightingDeskBlock.getNetworkId())) {
+                    return;
+                }
+                if (forward) {
+                    lightingDeskBlock.moveForward();
+                } else {
+                    lightingDeskBlock.moveBack();
+                }
+            }
+        });
     }
 
     @Override

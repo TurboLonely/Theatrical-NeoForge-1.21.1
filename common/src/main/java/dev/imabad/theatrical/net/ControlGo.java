@@ -26,14 +26,27 @@ public record ControlGo(BlockPos blockPos, int fadeInTicks, int fadeOutTicks) im
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        BlockEntity be = context.getPlayer().level().getBlockEntity(blockPos);
-        if(be instanceof BasicLightingDeskBlockEntity lightingDeskBlock){
-            if(!lightingDeskBlock.isRunMode()){
-                lightingDeskBlock.setFadeInTicks(fadeInTicks);
-                lightingDeskBlock.setFadeOutTicks(fadeOutTicks);
+        context.queue(() -> {
+            var player = context.getPlayer();
+            if (player == null) {
+                return;
             }
-            lightingDeskBlock.clickButton();
-        }
+            var level = player.level();
+            if (!level.isLoaded(blockPos)) {
+                return;
+            }
+            BlockEntity be = level.getBlockEntity(blockPos);
+            if (be instanceof BasicLightingDeskBlockEntity lightingDeskBlock) {
+                if (!UpdateDMXFixture.canConfigure(player, level, blockPos, lightingDeskBlock.getNetworkId())) {
+                    return;
+                }
+                if (!lightingDeskBlock.isRunMode()) {
+                    lightingDeskBlock.setFadeInTicks(Math.max(0, fadeInTicks));
+                    lightingDeskBlock.setFadeOutTicks(Math.max(0, fadeOutTicks));
+                }
+                lightingDeskBlock.clickButton();
+            }
+        });
     }
 
     @Override

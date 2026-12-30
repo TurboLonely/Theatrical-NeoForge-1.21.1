@@ -3,7 +3,6 @@ package dev.imabad.theatrical;
 import dev.architectury.event.events.common.CommandRegistrationEvent;
 import dev.architectury.event.events.common.LifecycleEvent;
 import dev.architectury.event.events.common.PlayerEvent;
-import dev.architectury.networking.NetworkManager;
 import dev.architectury.platform.Platform;
 import dev.architectury.registry.CreativeTabRegistry;
 import dev.architectury.registry.registries.DeferredRegister;
@@ -15,7 +14,6 @@ import dev.imabad.theatrical.commands.MemberRoleArgument;
 import dev.imabad.theatrical.commands.NetworkCommand;
 import dev.imabad.theatrical.config.ConfigHandler;
 import dev.imabad.theatrical.config.TheatricalConfig;
-import dev.imabad.theatrical.dmx.DMXDevice;
 import dev.imabad.theatrical.items.DataComponents;
 import dev.imabad.theatrical.networks.TheatricalNetwork;
 import dev.imabad.theatrical.networks.TheatricalNetworkData;
@@ -23,7 +21,6 @@ import dev.imabad.theatrical.fixtures.Fixtures;
 import dev.imabad.theatrical.items.Items;
 import dev.imabad.theatrical.mixin.ArgumentTypeInfosAccessor;
 import dev.imabad.theatrical.net.TheatricalNet;
-import dev.imabad.theatrical.net.artnet.ListConsumers;
 import net.minecraft.commands.synchronization.ArgumentTypeInfo;
 import net.minecraft.commands.synchronization.SingletonArgumentInfo;
 import net.minecraft.core.registries.Registries;
@@ -34,9 +31,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import java.util.ArrayList;
-import java.util.List;
 
 public class Theatrical {
     public static final String MOD_ID = "theatrical";
@@ -68,17 +62,11 @@ public class Theatrical {
         argTypes.register();
         dev.imabad.theatrical.items.Items.ITEMS.register();
         DataComponents.DATA_COMPONENTS.register();
-        PlayerEvent.PLAYER_JOIN.register((event) -> {
-            TheatricalNetworkData instance = TheatricalNetworkData.getInstance(event.server.overworld());
-            for (TheatricalNetwork network : instance.getNetworksForPlayer(event.connection.player.getUUID())) {
-                for (Integer universe : network.dmx().getUniverses()) {
-                    List<DMXDevice> devices = new ArrayList<>();
-                    network.dmx().getConsumers(universe).forEach(consumer -> {
-                        devices.add(new DMXDevice(consumer.getDeviceId(), consumer.getChannelStart(),
-                                consumer.getChannelCount(), consumer.getDeviceTypeId(), consumer.getActivePersonality(), consumer.getModelName(),
-                                consumer.getFixtureId()));
-                    });
-                    NetworkManager.sendToPlayer(event.connection.player, new ListConsumers(universe, devices));
+        PlayerEvent.PLAYER_QUIT.register(player -> {
+            if (player.getServer() != null) {
+                TheatricalNetworkData instance = TheatricalNetworkData.getInstance(player.getServer().overworld());
+                for (TheatricalNetwork network : instance.getAllNetworks()) {
+                    network.dmx().removeSender(player);
                 }
             }
         });

@@ -24,37 +24,22 @@ public class LEDPanelBlockEntity extends BaseDMXConsumerLightBlockEntity {
     @Override
     public void consume(byte[] dmxValues) {
         int start = this.getChannelStart() > 0 ? this.getChannelStart() - 1 : 0;
-        byte[] ourValues = Arrays.copyOfRange(dmxValues, start,
-                start+ this.getChannelCount());
-        if(ourValues.length < 4){
+        if (dmxValues == null || start < 0 || start + 4 > dmxValues.length) {
             return;
         }
-        if(this.storePrev()){
-            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
-        }
-        boolean hasUpdated = false;
-        int newIntensity = convertByteToInt(ourValues[0]);
-        if(intensity != newIntensity){
+        int newIntensity = convertByteToInt(dmxValues[start]);
+        int newRed = convertByteToInt(dmxValues[start + 1]);
+        int newGreen = convertByteToInt(dmxValues[start + 2]);
+        int newBlue = convertByteToInt(dmxValues[start + 3]);
+        if (intensity != newIntensity || red != newRed || green != newGreen || blue != newBlue) {
+            this.storePrev();
             intensity = newIntensity;
-            hasUpdated = true;
-        }
-        int newRed = convertByteToInt(ourValues[1]);
-        if(red != newRed) {
             red = newRed;
-            hasUpdated = true;
-        }
-        int newGreen = convertByteToInt(ourValues[2]);
-        if(green != newGreen){
             green = newGreen;
-            hasUpdated = true;
-        }
-        int newBlue = convertByteToInt(ourValues[3]);
-        if(blue != newBlue){
             blue = newBlue;
-            hasUpdated = true;
-        }
-        if(hasUpdated) {
-            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            if (level != null) {
+                level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+            }
             setChanged();
         }
     }

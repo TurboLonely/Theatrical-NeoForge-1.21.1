@@ -69,7 +69,11 @@ public class ArtNetConfigurationScreen extends Screen {
         layout.addChild(configList, 2, 1, 2, 1, LayoutSettings.defaults().alignHorizontallyCenter().paddingBottom(0));
         configList.setEntries(universeConfigs);
         layout.addChild(new Button.Builder(Component.literal("Add"), (b) -> {
-            universeConfigs.put(universeConfigs.size() + 1, new UniverseConfig(0, 0, false));
+            int nextId = 1;
+            while (universeConfigs.containsKey(nextId)) {
+                nextId++;
+            }
+            universeConfigs.put(nextId, new UniverseConfig(0, 0, false));
             refresh();
         }).width(150).build(), 4, 1, LayoutSettings.defaults().paddingTop(0).alignHorizontallyCenter());
         deleteConfig = new Button.Builder(Component.literal("Delete"), (b) -> {
@@ -116,7 +120,7 @@ public class ArtNetConfigurationScreen extends Screen {
                         TheatricalClient.getArtNetManager().getKnownNetworks().keySet().stream()).collect(Collectors.toList())))
                 .displayOnlyValue().withInitialValue(networkId)
                 .create(xCenter, yCenter, 150, 20,
-                        Component.translatable("screen.artnetconfig.enabled"), (obj, val) -> {
+                        Component.translatable("screen.artnetconfig.network"), (obj, val) -> {
                             this.networkId = val;
                         }), 5, 3);
 //        layout.addChild(new Button.Builder(
@@ -158,26 +162,40 @@ public class ArtNetConfigurationScreen extends Screen {
         configList.setEntries(universeConfigs);
     }
 
-    private void saveCurrentSelection(){
+    private boolean saveCurrentSelection(){
         if(this.configList.getSelected() != null) {
-            this.configList.getSelected().getConfig().subnet = Integer.parseInt(subnet.getValue());
-            this.configList.getSelected().getConfig().universe = Integer.parseInt(universe.getValue());
-            this.configList.getSelected().getConfig().enabled = universeEnabled.selected();
-            if (this.configList.getSelected().getNetworkUniverse() != Integer.parseInt(networkUniverse.getValue())) {
-                int oldAddress = this.configList.getSelected().getNetworkUniverse();
-                int newAddress = Integer.parseInt(networkUniverse.getValue());
-                universeConfigs.put(newAddress, this.configList.getSelected().getConfig());
-                universeConfigs.remove(oldAddress);
-                refresh();
-            } else {
-                universeConfigs.put(this.configList.getSelected().getNetworkUniverse(), this.configList.getSelected().getConfig());
+            try {
+                int newSubnet = Math.max(0, Math.min(Integer.parseInt(subnet.getValue().trim()), 15));
+                int newUniverse = Math.max(0, Math.min(Integer.parseInt(universe.getValue().trim()), 15));
+                int newAddress = Math.max(0, Integer.parseInt(networkUniverse.getValue().trim()));
+                this.configList.getSelected().getConfig().subnet = newSubnet;
+                this.configList.getSelected().getConfig().universe = newUniverse;
+                this.configList.getSelected().getConfig().enabled = universeEnabled.selected();
+                if (this.configList.getSelected().getNetworkUniverse() != newAddress) {
+                    int oldAddress = this.configList.getSelected().getNetworkUniverse();
+                    universeConfigs.put(newAddress, this.configList.getSelected().getConfig());
+                    universeConfigs.remove(oldAddress);
+                    refresh();
+                    return true;
+                } else {
+                    universeConfigs.put(this.configList.getSelected().getNetworkUniverse(), this.configList.getSelected().getConfig());
+                }
+            } catch (NumberFormatException ignored) {
             }
         }
+        return false;
     }
 
     public void setSelected(ArtNetUniverseConfigurationList.Entry entry){
+        int targetUniverse = entry != null ? entry.getNetworkUniverse() : -1;
         if(entry != null) {
-            saveCurrentSelection();
+            boolean refreshed = saveCurrentSelection();
+            if (refreshed) {
+                entry = this.configList.children().stream()
+                        .filter(e -> e.getNetworkUniverse() == targetUniverse)
+                        .findFirst()
+                        .orElse(null);
+            }
         }
         this.configList.setSelected(entry);
         if(entry != null) {
@@ -229,9 +247,9 @@ public class ArtNetConfigurationScreen extends Screen {
 //                setValueFor(i + 1, val);
 //            }
             boolean hasChangedIP = !Objects.equals(TheatricalConfig.INSTANCE.CLIENT.artNetIP, ipAddressBox.getValue()) && TheatricalConfig.INSTANCE.CLIENT.artNetIP != null;
-            TheatricalConfig.INSTANCE.CLIENT.artNetIP = ipAddressBox.getValue();
+            TheatricalConfig.INSTANCE.CLIENT.artNetIP = ipAddressBox.getValue().trim();
             TheatricalConfig.INSTANCE.CLIENT.artnetEnabled = enabled;
-            if(networkId != TheatricalClient.getArtNetManager().getNetworkId()) {
+            if(!Objects.equals(networkId, TheatricalClient.getArtNetManager().getNetworkId())) {
                 TheatricalClient.getArtNetManager().setNetworkId(networkId);
             }
             TheatricalConfig.INSTANCE.CLIENT.universes = universeConfigs;
@@ -239,37 +257,15 @@ public class ArtNetConfigurationScreen extends Screen {
             boolean isInGame = Minecraft.getInstance().level != null;
             if(isInGame) {
                 if (!enabled) {
-                    TheatricalClient.getArtNetManager().shutdownAll();
+                    TheatricalClient.getArtNetManager().shutdownClients();
                 } else {
                     if (hasChangedIP) {
-                        TheatricalClient.getArtNetManager().shutdownAll();
+                        TheatricalClient.getArtNetManager().shutdownClients();
                         TheatricalClient.getArtNetManager().getClient();
                     }
                     if(TheatricalClient.getArtNetManager().getClient() != null) {
                         TheatricalClient.getArtNetManager().getClient().refreshSubscriptions();
                     }
-//                        for (int oldUnivers : oldUniverses) {
-//                            boolean found = false;
-//                            if (oldUnivers >= 0) {
-//                                for (int x = 0; x < universe.length; x++) {
-//                                    if (universe[x] == oldUnivers) {
-//                                        found = true;
-//                                        break;
-//                                    }
-//                                }
-//                                if (!found) {
-//                                    if (TheatricalClient.getArtNetManager().getClient().isSubscribedTo(oldUnivers)) {
-//                                        TheatricalClient.getArtNetManager().getClient().unsubscribeFromUniverse(oldUnivers);
-//                                    }
-//                                }
-//                            }
-//                        }
-//                        for (int j : universe) {
-//                            if (j >= 0 && !TheatricalClient.getArtNetManager().getClient().isSubscribedTo(j)) {
-//                                TheatricalClient.getArtNetManager().getClient().subscribeToUniverse(j);
-//                            }
-//                        }
-//                    }
                 }
             }
             this.minecraft.setScreen(this.lastScreen);

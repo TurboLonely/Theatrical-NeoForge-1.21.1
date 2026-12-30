@@ -101,22 +101,28 @@ public class GenericDMXConfigurationScreen<T extends DMXConsumer> extends Screen
     }
 
 
-    protected void update(){
+    protected boolean saveDMX(){
         try {
-            int dmx = Integer.parseInt(this.dmxAddress.getValue());
+            int dmx = Integer.parseInt(this.dmxAddress.getValue().trim());
             if (dmx > 512 || dmx < 0) {
-                return;
+                return false;
             }
 
-            int universe = Integer.parseInt(this.dmxUniverse.getValue());
+            int universe = Integer.parseInt(this.dmxUniverse.getValue().trim());
             if (universe < 0) {
-                return;
+                return false;
             }
             NetworkManager.sendToServer(new UpdateDMXFixture(blockPos, dmx, universe));
             NetworkManager.sendToServer(new UpdateNetworkId(blockPos, networkId));
-            Minecraft.getInstance().setScreen(null);
+            return true;
         } catch(NumberFormatException ignored) {
-            //We need a nicer way to show that this is invalid?
+            return false;
+        }
+    }
+
+    protected void update(){
+        if (saveDMX()) {
+            Minecraft.getInstance().setScreen(null);
         }
     }
     @Override
