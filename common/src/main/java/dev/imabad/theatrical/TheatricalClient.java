@@ -114,6 +114,7 @@ public class TheatricalClient {
 
     public static void onWorldClose(){
         DEBUG_BLOCKS.clear();
+        LazyRenderers.clear();
         artNetManager.shutdownAll();
         ArtNetToNetworkClientData.unload();
     }
@@ -144,8 +145,9 @@ public class TheatricalClient {
                     LevelRenderer.renderLineBox(poseStack, buffer, AABB.ofSize(new Vec3(0, 0, 0), 1d, 1d, 1d), 1, 1, 1, 1);
                     poseStack.popPose();
                     float[] values = null;
-                    if (Minecraft.getInstance().level.getBlockEntity(MY_BLOCK) != null) {
-                        values = renderThings(MY_BLOCK, buffer, poseStack, (BaseLightBlockEntity) Minecraft.getInstance().level.getBlockEntity(MY_BLOCK), bufferSource);
+                    if (Minecraft.getInstance().level != null
+                            && Minecraft.getInstance().level.getBlockEntity(MY_BLOCK) instanceof BaseLightBlockEntity lightBe) {
+                        values = renderThings(MY_BLOCK, buffer, poseStack, lightBe, bufferSource);
                     }
                     bufferSource.endBatch(RenderType.lines());
                     if (values != null) {

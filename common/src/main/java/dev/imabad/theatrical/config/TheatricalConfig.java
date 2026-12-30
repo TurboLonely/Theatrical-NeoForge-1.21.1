@@ -2,9 +2,9 @@ package dev.imabad.theatrical.config;
 
 import dev.imabad.theatrical.Theatrical;
 import dev.imabad.theatrical.config.api.TheatricalConfigItem;
-import io.netty.util.collection.IntObjectHashMap;
 
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class TheatricalConfig {
 
@@ -33,7 +33,7 @@ public class TheatricalConfig {
         @TheatricalConfigItem
         public String artNetIP = "";
         @TheatricalConfigItem
-        public Map<Integer, UniverseConfig> universes =  new IntObjectHashMap<>();
+        public Map<Integer, UniverseConfig> universes = new ConcurrentHashMap<>();
     }
 
     public static class ServerConfig extends BaseConfig{

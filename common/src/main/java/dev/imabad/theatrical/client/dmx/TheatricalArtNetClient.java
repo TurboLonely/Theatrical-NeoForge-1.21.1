@@ -35,6 +35,8 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 public class TheatricalArtNetClient extends ArtNetClient {
     private ArtNetManager manager;
     private InetAddress address;
+    private final boolean forwardGlobally;
+    private final Object bufferLock = new Object();
 
     private final byte[] RDM_DEVICE_ID;
     private volatile boolean isRunning = false;
@@ -44,9 +46,14 @@ public class TheatricalArtNetClient extends ArtNetClient {
     private final Queue<RDMPacket> queuedMessages;
 
     public TheatricalArtNetClient(InetAddress address, ArtNetManager manager) {
+        this(address, manager, true);
+    }
+
+    public TheatricalArtNetClient(InetAddress address, ArtNetManager manager, boolean forwardGlobally) {
         super();
         this.manager = manager;
         this.address = address;
+        this.forwardGlobally = forwardGlobally;
         RDM_DEVICE_ID = buildDeviceId();
         proxiedDevices = new ConcurrentHashMap<>();
         queuedMessages = new ConcurrentLinkedQueue<>();
@@ -75,6 +82,7 @@ public class TheatricalArtNetClient extends ArtNetClient {
 
     public TheatricalArtNetClient(ArtNetBuffer inputBuffer) {
         super(inputBuffer);
+        this.forwardGlobally = true;
         RDM_DEVICE_ID = buildDeviceId();
         proxiedDevices = new ConcurrentHashMap<>();
         queuedMessages = new ConcurrentLinkedQueue<>();
@@ -82,9 +90,17 @@ public class TheatricalArtNetClient extends ArtNetClient {
 
     public TheatricalArtNetClient(ArtNetBuffer inputBuffer, int serverPort, int clientPort) {
         super(inputBuffer, serverPort, clientPort);
+        this.forwardGlobally = true;
         RDM_DEVICE_ID = buildDeviceId();
         proxiedDevices = new ConcurrentHashMap<>();
         queuedMessages = new ConcurrentLinkedQueue<>();
+    }
+
+    @Override
+    public byte[] readDmxData(int subnet, int universe) {
+        synchronized (bufferLock) {
+            return super.readDmxData(subnet, universe);
+        }
     }
 
     private byte[] buildDeviceId() {
@@ -192,9 +208,11 @@ public class TheatricalArtNetClient extends ArtNetClient {
                 int universe = dmxPacket.getUniverseID();
                 byte[] dmxData = dmxPacket.getDmxData();
                 lastPacketMS = System.currentTimeMillis();
-                getInputBuffer().setDmxData((short) subnet, (short) universe, dmxData);
+                synchronized (bufferLock) {
+                    getInputBuffer().setDmxData((short) subnet, (short) universe, dmxData);
+                }
 
-                if (manager == null || !TheatricalConfig.INSTANCE.CLIENT.artnetEnabled) {
+                if (!forwardGlobally || manager == null || !TheatricalConfig.INSTANCE.CLIENT.artnetEnabled) {
                     return;
                 }
                 UUID netId = manager.getNetworkId();
@@ -273,14 +291,14 @@ public class TheatricalArtNetClient extends ArtNetClient {
                                         }
                                         Fixture fixture = Fixtures.FIXTURES.get(dmxDevice.getFixtureID());
                                         deviceInfoData.setInt16(dmxDevice.getDeviceTypeId(), 2);
-                                        deviceInfoData.setInt16(0x01 >> 8, 4);
+                                        deviceInfoData.setInt16(0x01 << 8, 4);
                                         deviceInfoData.setInt16(dmxDevice.getDmxChannelCount(), 10);
                                         deviceInfoData.setInt8(dmxDevice.getActivePersonality() + 1, 12);
                                         deviceInfoData.setInt8(fixture != null ? fixture.getDMXPersonalities().size() : 1, 13);
                                         deviceInfoData.setInt16(dmxDevice.getDmxStartAddress(), 14);
                                     } else {
                                         deviceInfoData.setInt16(0x0, 2);
-                                        deviceInfoData.setInt16(0x08 >> 8, 4);
+                                        deviceInfoData.setInt16(0x08 << 8, 4);
                                         deviceInfoData.setInt16(0, 10);
                                         deviceInfoData.setInt16(0xFFFF, 14);
                                     }
@@ -367,15 +385,20 @@ public class TheatricalArtNetClient extends ArtNetClient {
                                     getCommandResponse.setParameter(RDMParameter.DMX_PERSONALITY_DESCRIPTION);
                                     String personalityText = "";
                                     int footprint = 0;
+                                    byte[] paramData = rdmPacket.getParameterData();
+                                    int requestedOneBased = (paramData != null && paramData.length > 0) ? Byte.toUnsignedInt(paramData[0]) : 1;
+                                    int requestedIdx = Math.max(0, requestedOneBased - 1);
                                     if (!isRootDevice) {
                                         DMXDevice dmxDevice = proxyMap.get(destinationID);
                                         if (dmxDevice != null) {
                                             Fixture fixture = Fixtures.FIXTURES.get(dmxDevice.getFixtureID());
-                                            if (fixture != null && dmxDevice.getActivePersonality() < fixture.getDMXPersonalities().size()) {
-                                                personalityText = fixture.getDMXPersonalities()
-                                                        .get(dmxDevice.getActivePersonality()).getDescription();
+                                            if (fixture != null && requestedIdx < fixture.getDMXPersonalities().size()) {
+                                                DMXPersonality personality = fixture.getDMXPersonalities().get(requestedIdx);
+                                                personalityText = personality.getDescription();
+                                                footprint = personality.getSlots().size();
+                                            } else {
+                                                footprint = dmxDevice.getDmxChannelCount();
                                             }
-                                            footprint = dmxDevice.getDmxChannelCount();
                                         }
                                     }
                                     if (personalityText.length() > 32) {
@@ -383,8 +406,7 @@ public class TheatricalArtNetClient extends ArtNetClient {
                                     }
                                     byte[] personalityBytes = personalityText.getBytes();
                                     ch.bildspur.artnet.packets.ByteUtils byteUtils = new ch.bildspur.artnet.packets.ByteUtils(new byte[personalityBytes.length + 3]);
-                                    byte[] paramData = rdmPacket.getParameterData();
-                                    byteUtils.setInt8(paramData != null && paramData.length > 0 ? paramData[0] : 1, 0);
+                                    byteUtils.setInt8(requestedOneBased, 0);
                                     byteUtils.setInt16(footprint, 1);
                                     byteUtils.setByteChunk(personalityBytes, 3);
                                     getCommandResponse.setParameterDataLength(byteUtils.length);
@@ -422,13 +444,16 @@ public class TheatricalArtNetClient extends ArtNetClient {
                                         if (fixture != null && dmxDevice.getActivePersonality() < fixture.getDMXPersonalities().size()) {
                                             DMXPersonality activePersonality = fixture.getDMXPersonalities()
                                                     .get(dmxDevice.getActivePersonality());
-                                            int slotRequested = new ch.bildspur.artnet.packets.ByteUtils(rdmPacket.getParameterData()).getInt16(0);
-                                            if (slotRequested >= 0 && slotRequested < activePersonality.getSlots().size()) {
-                                                DMXSlot dmxSlot1 = activePersonality.getSlots().get(slotRequested);
-                                                byte[] slotLabelBytes = dmxSlot1.label().getBytes();
-                                                byteUtils = new ch.bildspur.artnet.packets.ByteUtils(new byte[2 + slotLabelBytes.length]);
-                                                byteUtils.setInt16(slotRequested, 0);
-                                                byteUtils.setByteChunk(slotLabelBytes, 2);
+                                            byte[] slotParamData = rdmPacket.getParameterData();
+                                            if (slotParamData != null && slotParamData.length >= 2) {
+                                                int slotRequested = new ch.bildspur.artnet.packets.ByteUtils(slotParamData).getInt16(0);
+                                                if (slotRequested >= 0 && slotRequested < activePersonality.getSlots().size()) {
+                                                    DMXSlot dmxSlot1 = activePersonality.getSlots().get(slotRequested);
+                                                    byte[] slotLabelBytes = dmxSlot1.label().getBytes();
+                                                    byteUtils = new ch.bildspur.artnet.packets.ByteUtils(new byte[2 + slotLabelBytes.length]);
+                                                    byteUtils.setInt16(slotRequested, 0);
+                                                    byteUtils.setByteChunk(slotLabelBytes, 2);
+                                                }
                                             }
                                         }
                                     }
@@ -496,7 +521,11 @@ public class TheatricalArtNetClient extends ArtNetClient {
                             switch (rdmPacket.getParameter()) {
                                 case DMX_START_ADDRESS: {
                                     setCommandResponse.setParameter(RDMParameter.DMX_START_ADDRESS);
-                                    ch.bildspur.artnet.packets.ByteUtils inData = new ch.bildspur.artnet.packets.ByteUtils(rdmPacket.getParameterData());
+                                    byte[] setParamData = rdmPacket.getParameterData();
+                                    if (setParamData == null || setParamData.length < 2) {
+                                        return;
+                                    }
+                                    ch.bildspur.artnet.packets.ByteUtils inData = new ch.bildspur.artnet.packets.ByteUtils(setParamData);
                                     int newAddress = inData.getInt16(0);
                                     int netUniverse = getNetworkUniverse(subnet, universe);
                                     if (manager != null && netUniverse != -1 && Minecraft.getInstance().getConnection() != null) {
@@ -575,6 +604,10 @@ public class TheatricalArtNetClient extends ArtNetClient {
             getArtNetServer().broadcastPacket(poll);
         } catch (SocketException | ArtNetException e) {
             isRunning = false;
+            try {
+                getArtNetServer().stop();
+            } catch (Exception ignored) {
+            }
             Theatrical.LOGGER.warn("Failed to start Art-Net client on {}: {}", networkInterfaceAddress, e.getMessage());
         }
     }

@@ -222,8 +222,21 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
                     tile.lightTick();
                     LightManager.updateTracking(tile);
                 }
+            } else if (!tile.isRemoved()) {
+                tile.advanceClientInterpolation();
             }
         }
+    }
+
+    /** Advances client-side prev* interpolation fields each tick to prevent 20 Hz head snapping/lens strobing. */
+    protected void advanceClientInterpolation() {
+        prevPan = pan;
+        prevTilt = tilt;
+        prevFocus = focus;
+        prevIntensity = intensity;
+        prevRed = red;
+        prevGreen = green;
+        prevBlue = blue;
     }
 
     public void tick() {}
@@ -503,12 +516,14 @@ public abstract class BaseLightBlockEntity extends ClientSyncBlockEntity impleme
 
     @Override
     public void resetLight() {
-
+        this.prevEmissionBlock = null;
+        this.prevLuminance = 0;
+        this.prevSpread = 0;
     }
 
     @Override
     public void lightTick() {
-
+        advanceClientInterpolation();
     }
 
     @Override

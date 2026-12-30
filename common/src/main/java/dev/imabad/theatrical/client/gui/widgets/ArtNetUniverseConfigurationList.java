@@ -87,7 +87,7 @@ public class ArtNetUniverseConfigurationList extends ObjectSelectionList<ArtNetU
         @Override
         public boolean mouseClicked(double mouseX, double mouseY, int button) {
             this.parent.setSelected(this);
-            return false;
+            return true;
         }
     }
 }

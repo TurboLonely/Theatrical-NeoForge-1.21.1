@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public class ConfigHandler {
@@ -127,6 +128,18 @@ public class ConfigHandler {
                     continue;
                 }
                 Object value = inputMap.get(fieldName);
+                if (value == null) {
+                    continue;
+                }
+                if (value instanceof Map<?, ?> rawMap && Map.class.isAssignableFrom(f.getType())) {
+                    ConcurrentHashMap<Object, Object> safeMap = new ConcurrentHashMap<>();
+                    for (Map.Entry<?, ?> entry : rawMap.entrySet()) {
+                        if (entry.getKey() != null && entry.getValue() != null) {
+                            safeMap.put(entry.getKey(), entry.getValue());
+                        }
+                    }
+                    value = safeMap;
+                }
                 if(annotation.maxValue().length > 0 || annotation.minValue().length > 0){
                     if(fieldType.isPrimitive() && value instanceof Number number){
                         if(annotation.maxValue().length > 0 && number.doubleValue() > Double.parseDouble(annotation.maxValue()[0])){

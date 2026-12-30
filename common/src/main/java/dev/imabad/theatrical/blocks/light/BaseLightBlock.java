@@ -97,18 +97,28 @@ public abstract class BaseLightBlock extends HangableBlock implements EntityBloc
                     ItemStack itemInHand = player.getItemInHand(hand);
                     if(itemInHand.has(DataComponents.CONFIGURATION_CARD_DATA.get())){
                         ConfigurationCardData data = itemInHand.get(DataComponents.CONFIGURATION_CARD_DATA.get());
+                        TheatricalNetworkData instance = TheatricalNetworkData.getInstance(level.getServer().overworld());
+                        if (data.network() != null && !data.network().equals(UUIDUtil.NULL)) {
+                            TheatricalNetwork targetNet = instance.getNetwork(data.network());
+                            if (targetNet != null && !targetNet.members().isMember(player.getUUID())) {
+                                return ItemInteractionResult.FAIL;
+                            }
+                        }
                         consumerLightBlockEntity.setNetworkId(data.network());
                         if (data.universeEnabled()) {
-                            consumerLightBlockEntity.setUniverse(data.dmxUniverse());
+                            consumerLightBlockEntity.setUniverse(Math.max(0, Math.min(data.dmxUniverse(), 32767)));
                         }
                         if (data.addressEnabled()) {
-                            consumerLightBlockEntity.setChannelStartPoint(data.dmxAddress());
+                            int addr = Math.max(1, Math.min(data.dmxAddress(), 512));
+                            consumerLightBlockEntity.setChannelStartPoint(addr);
+                            if (data.autoIncrement()) {
+                                data = new ConfigurationCardData(
+                                        data.network(), data.dmxUniverse(), addr,
+                                        data.autoIncrement(), data.universeEnabled(), data.addressEnabled()
+                                ).increment(consumerLightBlockEntity.getChannelCount());
+                                itemInHand.set(DataComponents.CONFIGURATION_CARD_DATA.get(), data);
+                            }
                         }
-                        if (data.autoIncrement()) {
-                            data = data.increment(consumerLightBlockEntity.getChannelCount());
-                            itemInHand.set(DataComponents.CONFIGURATION_CARD_DATA.get(), data);
-                        }
-                        TheatricalNetworkData instance = TheatricalNetworkData.getInstance(level.getServer().overworld());
                         TheatricalNetwork configuredNet = instance.getNetwork(consumerLightBlockEntity.getNetworkId());
                         String netName = configuredNet != null ? configuredNet.name() : "Unknown";
                         player.sendSystemMessage(Component.translatable("item.configurationcard.success",

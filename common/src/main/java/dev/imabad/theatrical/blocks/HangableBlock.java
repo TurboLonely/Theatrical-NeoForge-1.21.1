@@ -43,7 +43,7 @@ public abstract class HangableBlock extends HorizontalDirectionalBlock {
 
     @Override
     public boolean canSurvive(BlockState blockState, LevelReader levelReader, BlockPos blockPos) {
-        return isHanging(levelReader, blockPos);
+        return isHanging(levelReader, blockPos, blockState);
     }
 
     @Override
@@ -51,12 +51,15 @@ public abstract class HangableBlock extends HorizontalDirectionalBlock {
         return super.updateShape(blockState, direction, blockState2, levelAccessor, blockPos, blockPos2);
     }
 
-    public boolean isHanging(LevelReader levelReader, BlockPos pos){
-        BlockState blockState = levelReader.getBlockState(pos);
-        if(!(blockState.getBlock() instanceof HangableBlock)){
+    public boolean isHanging(LevelReader levelReader, BlockPos pos) {
+        return isHanging(levelReader, pos, levelReader.getBlockState(pos));
+    }
+
+    public boolean isHanging(LevelReader levelReader, BlockPos pos, BlockState blockState) {
+        if (!(blockState.getBlock() instanceof HangableBlock)) {
             return false;
         }
-        if(!blockState.isAir() && blockState.getValue(HANGING)){
+        if (!blockState.isAir() && blockState.getValue(HANGING)) {
             BlockPos offset = pos.relative(blockState.getValue(HANG_DIRECTION));
             return !levelReader.isEmptyBlock(offset) && levelReader.getBlockState(offset).getBlock() instanceof Support;
         }

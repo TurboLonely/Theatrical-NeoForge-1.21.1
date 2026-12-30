@@ -16,11 +16,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 public class BasicLightingDeskScreen extends Screen {
+
+    private static final int MAX_VISIBLE_CUES = 10;
 
     private final ResourceLocation GUI = Theatrical.location( "textures/gui/lighting_console.png");
 
@@ -30,6 +35,8 @@ public class BasicLightingDeskScreen extends Screen {
     private int yCenter;
     private final BasicLightingDeskBlockEntity be;
     private EditBox fadeInTime, fadeOutTime;
+    private final List<FaderWidget> faderWidgets = new ArrayList<>();
+    private FaderWidget grandMasterWidget;
     private UUID networkId;
     public BasicLightingDeskScreen(BasicLightingDeskBlockEntity blockEntity) {
         super(Component.translatable("screen.basicLightingDesk"));
@@ -61,8 +68,21 @@ public class BasicLightingDeskScreen extends Screen {
         renderLabel(guiGraphics, "ui.control.step", 20, 57, be.getCurrentStep());
         renderLabel(guiGraphics, be.isRunMode() ? "ui.control.modes.run" : "ui.control.modes.program", 41, 90);
         renderLabel(guiGraphics, "ui.control.cues", 100, 5);
-        for(int key : be.getStoredSteps().keySet()){
-            renderLabel(guiGraphics, "ui.control.cue", 101, 15 + (10 * key), key);
+        List<Integer> sortedKeys = new ArrayList<>(be.getStoredSteps().keySet());
+        Collections.sort(sortedKeys);
+        int startIndex = 0;
+        if (sortedKeys.size() > MAX_VISIBLE_CUES) {
+            int currentIdx = sortedKeys.indexOf(be.getCurrentStep());
+            if (currentIdx >= 0) {
+                startIndex = Math.max(0, Math.min(currentIdx - MAX_VISIBLE_CUES / 2, sortedKeys.size() - MAX_VISIBLE_CUES));
+            } else {
+                startIndex = sortedKeys.size() - MAX_VISIBLE_CUES;
+            }
+        }
+        int endIndex = Math.min(sortedKeys.size(), startIndex + MAX_VISIBLE_CUES);
+        for (int row = 0; row < endIndex - startIndex; row++) {
+            int key = sortedKeys.get(startIndex + row);
+            renderLabel(guiGraphics, "ui.control.cue", 101, 15 + (10 * row), key);
         }
         renderLabel(guiGraphics, "ui.control.fadeIn", 35, 10);
         renderLabel(guiGraphics, "ui.control.fadeOut", 35, 33);
@@ -81,6 +101,7 @@ public class BasicLightingDeskScreen extends Screen {
         super.init();
         xCenter = (this.width - this.imageWidth) / 2;
         yCenter = (this.height - this.imageHeight) / 2;
+        this.faderWidgets.clear();
         byte[] faders = be.getFaders();
         for(int i = 0; i < faders.length; i++){
             int baseY = yCenter + 7;
@@ -88,9 +109,12 @@ public class BasicLightingDeskScreen extends Screen {
                 baseY += (i / 6) * 61;
             }
             int faderNumber = i - ((i / 6) * 6);
-            this.addRenderableWidget(new FaderWidget(xCenter + 7 + (faderNumber * 20), baseY, i, Byte.toUnsignedInt(faders[i])));
+            FaderWidget fader = new FaderWidget(xCenter + 7 + (faderNumber * 20), baseY, i, Byte.toUnsignedInt(faders[i]));
+            this.faderWidgets.add(fader);
+            this.addRenderableWidget(fader);
         }
-        this.addRenderableWidget(new FaderWidget(xCenter + 184, yCenter + 7, -1, Byte.toUnsignedInt(be.getGrandMaster())));
+        this.grandMasterWidget = new FaderWidget(xCenter + 184, yCenter + 7, -1, Byte.toUnsignedInt(be.getGrandMaster()));
+        this.addRenderableWidget(this.grandMasterWidget);
         this.addRenderableWidget(new Button.Builder(Component.literal("<-"), button -> this.moveStep(false))
                 .pos(xCenter + 155, yCenter + 67)
                 .size(15, 20)
@@ -166,16 +190,41 @@ public class BasicLightingDeskScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
-        this.children().forEach(widget -> {
-            if(widget instanceof FaderWidget fader) {
-                if (fader.isMouseOver(mouseX, mouseY) && fader.isDragging()) {
-                    int newVal = fader.updateValue(mouseY);
-                    NetworkManager.sendToServer(new ControlUpdateFader(be.getBlockPos(), fader.getChannel(), newVal));
-                }
+    public void tick() {
+        super.tick();
+        byte[] faders = be.getFaders();
+        for (int i = 0; i < this.faderWidgets.size() && i < faders.length; i++) {
+            FaderWidget widget = this.faderWidgets.get(i);
+            if (!widget.isDragging()) {
+                widget.setValue(Byte.toUnsignedInt(faders[i]));
             }
-        });
-        return super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+        }
+        if (this.grandMasterWidget != null && !this.grandMasterWidget.isDragging()) {
+            this.grandMasterWidget.setValue(Byte.toUnsignedInt(be.getGrandMaster()));
+        }
+    }
+
+    @Override
+    public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        boolean draggedFader = false;
+        for (var widget : this.children()) {
+            if (widget instanceof FaderWidget fader && fader.isDragging()) {
+                int newVal = fader.updateValue(mouseY);
+                NetworkManager.sendToServer(new ControlUpdateFader(be.getBlockPos(), fader.getChannel(), newVal));
+                draggedFader = true;
+            }
+        }
+        return draggedFader || super.mouseDragged(mouseX, mouseY, button, dragX, dragY);
+    }
+
+    @Override
+    public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        for (var widget : this.children()) {
+            if (widget instanceof FaderWidget fader && fader.isDragging()) {
+                fader.onRelease(mouseX, mouseY);
+            }
+        }
+        return super.mouseReleased(mouseX, mouseY, button);
     }
 
     @Override

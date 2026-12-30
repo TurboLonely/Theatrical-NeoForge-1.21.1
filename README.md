@@ -38,8 +38,12 @@ Work done in this port, on top of the upstream `ver/1.21.1` branch:
   networking, thread safety, and singleplayer persistence.
 - Ported the **Fixture Focuser** item and focusable light support (`BaseFocusableLightBlock` /
   `FresnelBlockEntity`) with bug fixes over upstream.
-- Optimized dynamic lighting (`LightManager` O(1) section lookup), block entity ticking/syncing
-  (dirty-flag lighting desk, client-only raytracing), and fixture rendering.
+- Optimized dynamic lighting (`LightManager` O(1) section lookup + Sodium parallel chunk-meshing
+  compatibility), block entity ticking/syncing (dirty-flag lighting desk, client-only raytracing,
+  smooth 20 Hz client interpolation), and **Sodium + Iris + Complementary Shaders** rendering
+  compatibility (shadow-pass beam skipping, depth-mask clean beams, and smooth `gbuffers_lightning`
+  shader routing).
+- Added Survival self-drop loot tables and `minecraft:mineable/pickaxe` tags for all blocks.
 - Dropped the optional Shimmer compatibility layer (`compat/ModCompat`, `compat/ShimmerCompat`) and
   its mixin plugin hooks.
 - Aligned the mod metadata `license` field with the repository `LICENSE` (MIT).
@@ -56,6 +60,10 @@ Fixture Focuser item.
   both client and server (`MATCH_VERSION`).
 - **Art-Net UDP binding:** Art-Net listens on UDP port `6454` on the configured interface IP. Make
   sure no other local application exclusively binds the same IP/port when enabling Art-Net.
+- **Shaderpack compatibility (Sodium + Iris + Complementary Shaders):** Opaque fixture models cast
+  shadows while translucent beams skip Iris's shadow pass, avoid depth-buffer writes, and route
+  through `RENDERTYPE_LIGHTNING_SHADER` (`gbuffers_lightning`) for smooth alpha gradients without
+  cave darkening; dynamic lighting works natively with Sodium's parallel chunk mesher.
 - **Shimmer compatibility removed:** The optional Shimmer integration from older Minecraft versions
   is not present in this 1.21.1 port; dynamic lighting uses Theatrical's built-in `LightManager`.
 
@@ -155,8 +163,8 @@ retained, as required by the license. If you redistribute this or a modified ver
 **安装：** 安装 NeoForge 后，把 Architectury API 与本模组的 jar 一起放进 `mods` 文件夹即可。
 
 **本移植版改动：** 移除 Fabric / Forge 模块（仅保留 NeoForge）、完成 1.21.1 API 迁移与网络层重做、
-完整恢复 Art-Net 接口与 RDM 数据链路、移植灯具对焦器（Fixture Focuser）、移除可选的 Shimmer 兼容层，
-并进行了动态光源查找 / 方块实体同步 / 渲染性能优化与安全性加固。
+完整恢复 Art-Net 接口与 RDM 数据链路、移植灯具对焦器（Fixture Focuser）、适配 **Sodium + Iris + Complementary 光影**、
+补全全部方块生存掉落表与镐子挖掘标签、移除可选的 Shimmer 兼容层，并进行了动态光源查找 / 方块实体同步 / 渲染性能优化与安全性加固。
 
 **内置汉化：** 本移植版已将简体中文语言文件直接内置进模组 jar
 （`assets/theatrical/lang/zh_cn.json`），把游戏语言设为「简体中文」即自动生效，
@@ -165,6 +173,7 @@ retained, as required by the license. If you redistribute this or a modified ver
 **注意事项：**
 - 客户端与服务端必须安装**相同版本**的本模组。
 - 启用 Art-Net 时会绑定所选网卡 IP 的 UDP `6454` 端口，请避免与本机其它独占该端口的灯光软件冲突。
+- 已针对 **Sodium + Iris + Complementary 光影** 做专门兼容适配（实体灯体正常投射阴影、光束自动跳过光影阴影通道且不污染深度缓冲、光影下平滑渐变不发黑，动态光源原生兼容 Sodium 多线程区块构建）。
 - 本移植版不包含旧版的 Shimmer 可选兼容层，动态光源由 Theatrical 自带的 `LightManager` 驱动。
 
 **反馈：** 本移植版的问题请在本仓库提 Issue，请勿打扰原作者。

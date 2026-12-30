@@ -10,7 +10,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -19,10 +18,12 @@ import java.util.concurrent.ConcurrentHashMap;
 public class ArtNetManager {
 
     private static final UUID NULL = UUIDUtil.NULL;
+    private static final long RETRY_COOLDOWN_MS = 5_000L;
 
     private volatile TheatricalArtNetClient artNetClient;
     private final Map<String, TheatricalArtNetClient> interfaceClients = new ConcurrentHashMap<>();
-    private final Map<UUID, String> knownNetworks = new HashMap<>();
+    private final Map<String, Long> failedConnectUntilMs = new ConcurrentHashMap<>();
+    private final Map<UUID, String> knownNetworks = new ConcurrentHashMap<>();
 
     private volatile UUID networkId = NULL;
 
@@ -36,7 +37,9 @@ public class ArtNetManager {
 
     public void populateNetworks(Map<UUID, String> networks) {
         knownNetworks.clear();
-        knownNetworks.putAll(networks);
+        if (networks != null) {
+            knownNetworks.putAll(networks);
+        }
     }
 
     public void setNetworkId(UUID networkId) {
@@ -89,10 +92,27 @@ public class ArtNetManager {
         return this.artNetClient;
     }
 
+    /** Non-blocking read-only lookup for UI status rendering (never initiates DNS or socket binds). */
     @Nullable
     public TheatricalArtNetClient getDefaultClientIfRunning() {
         TheatricalArtNetClient client = this.artNetClient;
         return (client != null && client.isRunning()) ? client : null;
+    }
+
+    /** Non-blocking read-only lookup for ArtNetInterfaceScreen status rendering. */
+    @Nullable
+    public TheatricalArtNetClient getClientIfRunning(String ip) {
+        if (ip == null || ip.isBlank()) {
+            return null;
+        }
+        String trimmed = ip.trim();
+        TheatricalArtNetClient mainClient = this.artNetClient;
+        if (mainClient != null && mainClient.isRunning()
+                && Objects.equals(trimmed, TheatricalConfig.INSTANCE.CLIENT.artNetIP != null ? TheatricalConfig.INSTANCE.CLIENT.artNetIP.trim() : null)) {
+            return mainClient;
+        }
+        TheatricalArtNetClient existing = interfaceClients.get(trimmed);
+        return (existing != null && existing.isRunning()) ? existing : null;
     }
 
     @Nullable
@@ -101,13 +121,9 @@ public class ArtNetManager {
             return null;
         }
         String trimmed = ip.trim();
-        TheatricalArtNetClient mainClient = this.artNetClient;
-        if (mainClient != null && mainClient.isRunning() && Objects.equals(trimmed, TheatricalConfig.INSTANCE.CLIENT.artNetIP)) {
-            return mainClient;
-        }
-        TheatricalArtNetClient existing = interfaceClients.get(trimmed);
-        if (existing != null && existing.isRunning()) {
-            return existing;
+        TheatricalArtNetClient running = getClientIfRunning(trimmed);
+        if (running != null) {
+            return running;
         }
         TheatricalArtNetClient created = newClient(trimmed, false);
         if (created != null && created.isRunning()) {
@@ -122,28 +138,38 @@ public class ArtNetManager {
         if (ip == null || ip.isBlank()) {
             return null;
         }
+        String trimmed = ip.trim();
+        long now = System.currentTimeMillis();
+        Long retryAfter = failedConnectUntilMs.get(trimmed);
+        if (retryAfter != null && now < retryAfter) {
+            return null;
+        }
         try {
-            InetAddress byName = InetAddress.getByName(ip.trim());
+            InetAddress byName = InetAddress.getByName(trimmed);
             if (isGlobalClient) {
                 networkId = getSavedNetworkID();
             }
-            TheatricalArtNetClient client = new TheatricalArtNetClient(byName, this);
+            TheatricalArtNetClient client = new TheatricalArtNetClient(byName, this, isGlobalClient);
             client.start(byName);
             if (!client.isRunning()) {
+                failedConnectUntilMs.put(trimmed, now + RETRY_COOLDOWN_MS);
                 return null;
             }
+            failedConnectUntilMs.remove(trimmed);
             if (isGlobalClient) {
                 client.requestSubscribedConsumers();
             }
             return client;
         } catch (UnknownHostException e) {
-            Theatrical.LOGGER.warn("Failed to resolve Art-Net IP '{}': {}", ip, e.getMessage());
+            failedConnectUntilMs.put(trimmed, now + RETRY_COOLDOWN_MS);
+            Theatrical.LOGGER.warn("Failed to resolve Art-Net IP '{}': {}", trimmed, e.getMessage());
             return null;
         }
     }
 
     /** Stops UDP clients without clearing known networks (safe when changing IP or toggling Art-Net in-game). */
     public void shutdownClients() {
+        failedConnectUntilMs.clear();
         TheatricalArtNetClient mainClient = this.artNetClient;
         this.artNetClient = null;
         if (mainClient != null) {

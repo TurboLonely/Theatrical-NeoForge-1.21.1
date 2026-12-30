@@ -47,8 +47,10 @@ public class FresnelBlockEntity extends BaseDMXConsumerLightBlockEntity implemen
         int calculatedTilt = -(int) Math.round(Math.toDegrees(Math.atan2(height, horizDist)));
 
         Direction facing = getBlockState().getValue(BaseLightBlock.FACING);
-        int rawPan = (int) Math.round(Math.toDegrees(Math.atan2(dx, dz))) - (int) facing.toYRot();
-        int targetPan = -rawPan;
+        int baseRot = (int) (facing.getAxis() == Direction.Axis.X
+                ? facing.toYRot()
+                : facing.getOpposite().toYRot());
+        int targetPan = baseRot - (int) Math.round(Math.toDegrees(Math.atan2(dx, dz)));
         while (targetPan < -180) targetPan += 360;
         while (targetPan > 180) targetPan -= 360;
 

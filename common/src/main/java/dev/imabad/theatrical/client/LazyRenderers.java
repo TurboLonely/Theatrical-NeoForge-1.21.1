@@ -23,6 +23,10 @@ public class LazyRenderers {
         renderers.add(renderer);
     }
 
+    public static void clear() {
+        renderers.clear();
+    }
+
     public static void doRender(Camera camera, PoseStack poseStack, MultiBufferSource.BufferSource renderer, float partialTick) {
         int count = renderers.size();
         if (count == 0) {

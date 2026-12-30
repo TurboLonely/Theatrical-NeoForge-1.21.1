@@ -17,7 +17,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.GameProfileCache;
 import net.minecraft.server.players.PlayerList;
-import net.minecraft.util.Tuple;
 
 import java.util.*;
 import java.util.stream.Collectors;
@@ -61,19 +60,15 @@ public class NetworkCommand {
                                         .then(Commands.argument("target", GameProfileArgument.gameProfile())
                                                 .suggests(
                                                         (commandContext, suggestionsBuilder) -> {
-                                                            Set<TheatricalNetworkMember> members =
-                                                                    getDMXNetwork(commandContext).members().members();
+                                                            TheatricalNetwork network = getDMXNetwork(commandContext);
+                                                            if (!canAdminNetwork(commandContext, network)) {
+                                                                return suggestionsBuilder.buildFuture();
+                                                            }
                                                             GameProfileCache profileCache = commandContext.getSource()
                                                                     .getServer().getProfileCache();
                                                             return SharedSuggestionProvider.suggest(
-                                                                    members.stream()
-                                                                            .map(serverPlayer -> profileCache
-                                                                                    .get(serverPlayer.playerId())
-                                                                                    .orElse(new GameProfile(
-                                                                                            serverPlayer.playerId(),
-                                                                                            serverPlayer.playerId()
-                                                                                                    .toString()
-                                                                                    )).getName()),
+                                                                    network.members().members().stream()
+                                                                            .map(member -> resolvePlayerName(profileCache, member.playerId())),
                                                                     suggestionsBuilder
                                                             );
                                                         }
@@ -98,19 +93,15 @@ public class NetworkCommand {
                                         .then(Commands.argument("targets", GameProfileArgument.gameProfile())
                                                 .suggests(
                                                         (commandContext, suggestionsBuilder) -> {
-                                                            Set<TheatricalNetworkMember> members =
-                                                                    getDMXNetwork(commandContext).members().members();
+                                                            TheatricalNetwork network = getDMXNetwork(commandContext);
+                                                            if (!canAdminNetwork(commandContext, network)) {
+                                                                return suggestionsBuilder.buildFuture();
+                                                            }
                                                             GameProfileCache profileCache = commandContext.getSource()
                                                                     .getServer().getProfileCache();
                                                             return SharedSuggestionProvider.suggest(
-                                                                    members.stream()
-                                                                            .map(serverPlayer -> profileCache
-                                                                                    .get(serverPlayer.playerId())
-                                                                                    .orElse(new GameProfile(
-                                                                                            serverPlayer.playerId(),
-                                                                                            serverPlayer.playerId()
-                                                                                                    .toString()
-                                                                                    )).getName()),
+                                                                    network.members().members().stream()
+                                                                            .map(member -> resolvePlayerName(profileCache, member.playerId())),
                                                                     suggestionsBuilder
                                                             );
                                                         }
@@ -123,42 +114,35 @@ public class NetworkCommand {
 
     private static int changeMemberRole(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
         Collection<GameProfile> players = GameProfileArgument.getGameProfiles(context, "target");
         TheatricalNetworkMemberRole role = MemberRoleArgument.getMode(context, "role");
         for (GameProfile player : players) {
             theatricalNetwork.members().setMemberRole(player.getId(), role);
         }
         context.getSource().sendSuccess(() -> Component.translatable("commands.network.updated"), false);
-        return 0;
+        return 1;
     }
 
     private static int changeNetworkMode(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
         TheatricalNetworkMode mode = DMXNetworkModeArgument.getMode(context, "mode");
         TheatricalNetworkMode oldMode = theatricalNetwork.mode();
         theatricalNetwork.setMode(mode);
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
         List<UUID> members = new ArrayList<>();
         for (TheatricalNetworkMember member : theatricalNetwork.members().members()) {
             ServerPlayer player = context.getSource().getServer().getPlayerList().getPlayer(member.playerId());
             if (player != null) {
-                TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(player);
+                data.notifyNetworks(player);
                 members.add(player.getUUID());
             }
         }
         if (theatricalNetwork.mode() == TheatricalNetworkMode.PUBLIC || oldMode == TheatricalNetworkMode.PUBLIC) {
             for (ServerPlayer player : context.getSource().getServer().getPlayerList().getPlayers()) {
                 if (!members.contains(player.getUUID())) {
-                    TheatricalNetworkData.getInstance(context.getSource().getServer().overworld()).notifyNetworks(player);
+                    data.notifyNetworks(player);
                 }
             }
         }
@@ -192,17 +176,11 @@ public class NetworkCommand {
 
     private static int listNetworkMembers(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            ServerPlayer player = context.getSource().getPlayer();
-            if (player == null || (!theatricalNetwork.members().isMember(player.getUUID()) && theatricalNetwork.mode() != TheatricalNetworkMode.PUBLIC)) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireMemberOrPublic(context, theatricalNetwork);
         GameProfileCache profileCache = context.getSource().getServer().getProfileCache();
         List<String> list = theatricalNetwork.members().members()
                 .stream().map(TheatricalNetworkMember::playerId)
-                .map((playerUUID) -> new Tuple<>(playerUUID, profileCache.get(playerUUID)))
-                .map(uuidOptionalTuple -> uuidOptionalTuple.getB().isPresent() ? uuidOptionalTuple.getB().get().getName() : uuidOptionalTuple.getA().toString())
+                .map(playerUUID -> resolvePlayerName(profileCache, playerUUID))
                 .toList();
         context.getSource().sendSuccess(() -> Component.translatable("commands.network.members", list.size(), String.join(", ", list)), false);
         return 1;
@@ -210,24 +188,16 @@ public class NetworkCommand {
 
     private static int getNetwork(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
-        int i = 0;
+        requireMemberOrPublic(context, theatricalNetwork);
         context.getSource().sendSuccess(() -> Component.translatable("commands.network", Component.literal(theatricalNetwork.name()), theatricalNetwork.id().toString(), theatricalNetwork.members().members().size()), false);
-        return i;
+        return 1;
     }
 
     private static int addPlayer(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
         int i = 0;
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
         Collection<GameProfile> players = GameProfileArgument.getGameProfiles(context, "targets");
         for (GameProfile player : players) {
             if (!theatricalNetwork.members().isMember(player.getId())) {
@@ -235,7 +205,7 @@ public class NetworkCommand {
                 context.getSource().sendSuccess(() -> Component.translatable("commands.network.members.add.success", Component.literal(player.getName())), false);
                 ServerPlayer serverPlayer = context.getSource().getServer().getPlayerList().getPlayer(player.getId());
                 if (serverPlayer != null) {
-                    TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(serverPlayer);
+                    data.notifyNetworks(serverPlayer);
                 }
                 i++;
             } else {
@@ -247,25 +217,22 @@ public class NetworkCommand {
 
     private static int renameNetwork(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
         String newName = StringArgumentType.getString(context, "name");
         theatricalNetwork.setName(newName);
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
         List<UUID> members = new ArrayList<>();
         for (TheatricalNetworkMember member : theatricalNetwork.members().members()) {
             ServerPlayer player = context.getSource().getServer().getPlayerList().getPlayer(member.playerId());
             if (player != null) {
-                TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(player);
+                data.notifyNetworks(player);
                 members.add(player.getUUID());
             }
         }
         if (theatricalNetwork.mode() == TheatricalNetworkMode.PUBLIC) {
             for (ServerPlayer player : context.getSource().getServer().getPlayerList().getPlayers()) {
                 if (!members.contains(player.getUUID())) {
-                    TheatricalNetworkData.getInstance(context.getSource().getServer().overworld()).notifyNetworks(player);
+                    data.notifyNetworks(player);
                 }
             }
         }
@@ -274,25 +241,22 @@ public class NetworkCommand {
 
     private static int deleteNetwork(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
 
-        TheatricalNetworkData.getInstance(context.getSource().getLevel()).deleteNetwork(theatricalNetwork);
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
+        data.deleteNetwork(theatricalNetwork);
         List<UUID> members = new ArrayList<>();
         for (TheatricalNetworkMember member : theatricalNetwork.members().members()) {
             ServerPlayer player = context.getSource().getServer().getPlayerList().getPlayer(member.playerId());
             if (player != null) {
-                TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(player);
+                data.notifyNetworks(player);
                 members.add(player.getUUID());
             }
         }
         if (theatricalNetwork.mode() == TheatricalNetworkMode.PUBLIC) {
             for (ServerPlayer player : context.getSource().getServer().getPlayerList().getPlayers()) {
                 if (!members.contains(player.getUUID())) {
-                    TheatricalNetworkData.getInstance(context.getSource().getServer().overworld()).notifyNetworks(player);
+                    data.notifyNetworks(player);
                 }
             }
         }
@@ -302,23 +266,23 @@ public class NetworkCommand {
 
     private static int removePlayer(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
         TheatricalNetwork theatricalNetwork = getDMXNetwork(context);
-        if (!isSourceOperator(context)) {
-            if (context.getSource().isPlayer() && !theatricalNetwork.members().isAdmin(context.getSource().getPlayer().getUUID())) {
-                throw ERROR_NETWORK_DOES_NOT_EXIST.create();
-            }
-        }
+        requireAdmin(context, theatricalNetwork);
+        int removed = 0;
+        TheatricalNetworkData data = TheatricalNetworkData.getInstance(context.getSource().getServer().overworld());
         Collection<GameProfile> players = GameProfileArgument.getGameProfiles(context, "targets");
         for (GameProfile player : players) {
             if (theatricalNetwork.members().isMember(player.getId())) {
                 theatricalNetwork.members().removeMember(player.getId());
                 ServerPlayer serverPlayer = context.getSource().getServer().getPlayerList().getPlayer(player.getId());
                 if (serverPlayer != null) {
-                    TheatricalNetworkData.getInstance(context.getSource().getLevel()).notifyNetworks(serverPlayer);
+                    theatricalNetwork.dmx().removeSender(serverPlayer);
+                    data.notifyNetworks(serverPlayer);
                 }
                 context.getSource().sendSuccess(() -> Component.translatable("commands.network.members.remove.success", Component.literal(player.getName())), false);
+                removed++;
             }
         }
-        return 0;
+        return removed;
     }
 
     private static Collection<TheatricalNetwork> getNetworksForPlayer(CommandContext<CommandSourceStack> context) {
@@ -351,6 +315,40 @@ public class NetworkCommand {
 
     private static boolean isSourceOperator(CommandContext<CommandSourceStack> context) {
         return context.getSource().hasPermission(context.getSource().getServer().getOperatorUserPermissionLevel());
+    }
+
+    private static boolean canAdminNetwork(CommandContext<CommandSourceStack> context, TheatricalNetwork network) {
+        if (isSourceOperator(context)) {
+            return true;
+        }
+        ServerPlayer player = context.getSource().getPlayer();
+        return player != null && network.members().isAdmin(player.getUUID());
+    }
+
+    private static void requireAdmin(CommandContext<CommandSourceStack> context, TheatricalNetwork network) throws CommandSyntaxException {
+        if (!canAdminNetwork(context, network)) {
+            throw ERROR_NETWORK_DOES_NOT_EXIST.create();
+        }
+    }
+
+    private static void requireMemberOrPublic(CommandContext<CommandSourceStack> context, TheatricalNetwork network) throws CommandSyntaxException {
+        if (isSourceOperator(context)) {
+            return;
+        }
+        ServerPlayer player = context.getSource().getPlayer();
+        if (player == null || (!network.members().isMember(player.getUUID()) && network.mode() != TheatricalNetworkMode.PUBLIC)) {
+            throw ERROR_NETWORK_DOES_NOT_EXIST.create();
+        }
+    }
+
+    private static String resolvePlayerName(GameProfileCache profileCache, UUID playerId) {
+        if (profileCache != null) {
+            Optional<GameProfile> profile = profileCache.get(playerId);
+            if (profile.isPresent() && profile.get().getName() != null) {
+                return profile.get().getName();
+            }
+        }
+        return playerId.toString();
     }
 
     private static TheatricalNetwork getDMXNetwork(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

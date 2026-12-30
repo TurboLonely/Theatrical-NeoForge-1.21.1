@@ -18,7 +18,7 @@ public class BasicSlider extends AbstractSliderButton {
         this.applyValue = applyValue;
         this.minValue = minValue;
         this.maxValue = maxValue;
-        this.value = Mth.map(value, this.minValue, this.maxValue, 0D, 1D);
+        this.value = Mth.clamp(Mth.map(value, this.minValue, this.maxValue, 0D, 1D), 0D, 1D);
         updateMessage();
     }
     public double getValue() {

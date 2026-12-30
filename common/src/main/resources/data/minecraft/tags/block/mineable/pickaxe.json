@@ -1,0 +1,15 @@
+{
+  "replace": false,
+  "values": [
+    "theatrical:moving_light",
+    "theatrical:moving_wash",
+    "theatrical:pipe",
+    "theatrical:led_fresnel",
+    "theatrical:artnet_interface",
+    "theatrical:truss",
+    "theatrical:redstone_interface",
+    "theatrical:tank_trap",
+    "theatrical:led_panel",
+    "theatrical:basic_lighting_desk"
+  ]
+}

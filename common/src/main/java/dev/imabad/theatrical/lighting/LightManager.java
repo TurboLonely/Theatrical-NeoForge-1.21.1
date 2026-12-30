@@ -228,38 +228,62 @@ public class LightManager {
         lastUpdate = System.currentTimeMillis();
         lastUpdateCount = 0;
 
-        List<DynamicLightProvider> rebucketList = null;
+        // Pass 1: find which dynamic lights actually changed position/luminance/spread,
+        // update the lock-free sectionSnapshot FIRST, and ONLY THEN schedule chunk rebuilds.
+        // Prevents Sodium's parallel chunk-meshing threads from reading a stale sectionSnapshot!
+        List<DynamicLightProvider> changedSources = null;
         lightSourcesLock.readLock().lock();
         try {
             for (var lightSource : dynamicLightSources) {
-                if (lightSource.updateDynamicLight(renderer)) {
-                    lastUpdateCount++;
-                    if (rebucketList == null) {
-                        rebucketList = new ArrayList<>();
+                if (hasDynamicLightChanged(lightSource)) {
+                    if (changedSources == null) {
+                        changedSources = new ArrayList<>();
                     }
-                    rebucketList.add(lightSource);
+                    changedSources.add(lightSource);
                 }
             }
         } finally {
             lightSourcesLock.readLock().unlock();
         }
 
-        if (rebucketList != null) {
+        if (changedSources != null) {
             lightSourcesLock.writeLock().lock();
             try {
-                boolean changed = false;
-                for (DynamicLightProvider lightSource : rebucketList) {
+                boolean indexChanged = false;
+                for (DynamicLightProvider lightSource : changedSources) {
                     if (dynamicLightSources.contains(lightSource)) {
-                        changed |= bucketLocked(lightSource);
+                        indexChanged |= bucketLocked(lightSource);
                     }
                 }
-                if (changed) {
+                if (indexChanged) {
                     publishSnapshotLocked();
                 }
             } finally {
                 lightSourcesLock.writeLock().unlock();
             }
+
+            for (DynamicLightProvider lightSource : changedSources) {
+                if (lightSource.updateDynamicLight(renderer)) {
+                    lastUpdateCount++;
+                }
+            }
         }
+    }
+
+    private static boolean hasDynamicLightChanged(DynamicLightProvider lightSource) {
+        if (lightSource instanceof BaseLightBlockEntity light) {
+            if (!light.shouldUpdateLight()) {
+                return false;
+            }
+            BlockPos emissionBlock = light.getEmissionBlock();
+            if (emissionBlock == null) {
+                return false;
+            }
+            return !emissionBlock.equals(light.getPrevEmissionBlock())
+                    || light.getLightLuminance() != light.getPrevLuminance()
+                    || light.getLightSpread() != light.getPrevSpread();
+        }
+        return lightSource.shouldUpdateLight();
     }
 
     public static void updateTrackedChunks(@NotNull BlockPos chunkPos, @Nullable LongOpenHashSet old, @Nullable LongOpenHashSet newPos) {
@@ -383,12 +407,12 @@ public class LightManager {
         var newPos = new LongOpenHashSet();
 
         if (luminance > 0) {
-            int minSectionX = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getX() - spread));
-            int maxSectionX = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getX() + spread));
-            int minSectionY = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getY() - spread));
-            int maxSectionY = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getY() + spread));
-            int minSectionZ = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getZ() - spread));
-            int maxSectionZ = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getZ() + spread));
+            int minSectionX = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getX() - spread));
+            int maxSectionX = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getX() + spread));
+            int minSectionY = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getY() - spread));
+            int maxSectionY = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getY() + spread));
+            int minSectionZ = SectionPos.blockToSectionCoord(Mth.floor(emissionBlock.getZ() - spread));
+            int maxSectionZ = SectionPos.blockToSectionCoord(Mth.ceil(emissionBlock.getZ() + spread));
 
             var chunkPos = new BlockPos.MutableBlockPos();
             for (int sectionX = minSectionX; sectionX <= maxSectionX; sectionX++) {

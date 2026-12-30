@@ -8,12 +8,13 @@ import dev.imabad.theatrical.blockentities.light.BaseDMXConsumerLightBlockEntity
 import dev.imabad.theatrical.dmx.DMXDevice;
 import dev.imabad.theatrical.networks.TheatricalNetwork;
 import dev.imabad.theatrical.networks.TheatricalNetworkData;
-import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
@@ -49,13 +50,16 @@ public record RDMUpdateConsumer(UUID networkId, int universe, int newAddress, RD
                     return;
                 }
                 int clampedAddress = Math.max(0, Math.min(newAddress, 512));
-                BlockPos consumerPos = network.dmx().getConsumerPos(universe, dmxDevice);
-                if (consumerPos != null && level.isLoaded(consumerPos)) {
-                    BlockEntity be = level.getBlockEntity(consumerPos);
-                    if (be instanceof BaseDMXConsumerLightBlockEntity dmxConsumerLightBlock) {
-                        dmxConsumerLightBlock.setChannelStartPoint(clampedAddress);
-                    } else if (be instanceof RedstoneInterfaceBlockEntity redstoneInterfaceBlockEntity) {
-                        redstoneInterfaceBlockEntity.setChannelStartPoint(clampedAddress);
+                GlobalPos consumerLoc = network.dmx().getConsumerLocation(universe, dmxDevice);
+                if (consumerLoc != null) {
+                    ServerLevel targetLevel = level.getServer().getLevel(consumerLoc.dimension());
+                    if (targetLevel != null && targetLevel.isLoaded(consumerLoc.pos())) {
+                        BlockEntity be = targetLevel.getBlockEntity(consumerLoc.pos());
+                        if (be instanceof BaseDMXConsumerLightBlockEntity dmxConsumerLightBlock) {
+                            dmxConsumerLightBlock.setChannelStartPoint(clampedAddress);
+                        } else if (be instanceof RedstoneInterfaceBlockEntity redstoneInterfaceBlockEntity) {
+                            redstoneInterfaceBlockEntity.setChannelStartPoint(clampedAddress);
+                        }
                     }
                 }
             }

@@ -96,30 +96,25 @@ public class TrussBlock extends RotatedPillarBlock implements SimpleWaterloggedB
     protected ItemInteractionResult useItemOn(ItemStack stack, BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hitResult) {
         Item item = stack.getItem();
         if (item instanceof BlockItem blockItem && blockItem.getBlock() instanceof HangableBlock hangableBlock) {
-            BlockPos offset;
-            if (hitResult.getDirection().getAxis() == Direction.Axis.Y) {
-                offset = pos.relative(player.getDirection().getOpposite());
-            } else {
-                offset = pos.relative(Direction.DOWN);
-            }
-            if (!level.getBlockState(offset).isAir()) {
+            boolean verticalTruss = state.getValue(AXIS) == Direction.Axis.Y;
+            BlockPos offset = verticalTruss
+                    ? pos.relative(player.getDirection().getOpposite())
+                    : pos.relative(Direction.DOWN);
+            if (!level.isInWorldBounds(offset) || !level.mayInteract(player, offset) || !level.getBlockState(offset).isAir()) {
                 return ItemInteractionResult.FAIL;
             }
             if (!level.isClientSide) {
-                Direction hangDirection = Direction.UP;
-                if (hitResult.getDirection().getAxis() == Direction.Axis.Y) {
-                    hangDirection = player.getDirection();
-                }
+                Direction hangDirection = verticalTruss ? player.getDirection() : Direction.UP;
                 Direction facingDirection = hangableBlock.getLightFacing(hangDirection, player);
                 BlockState hangableBlockState = hangableBlock.defaultBlockState()
                         .setValue(HangableBlock.FACING, facingDirection)
                         .setValue(HangableBlock.HANGING, true)
                         .setValue(HangableBlock.HANG_DIRECTION, hangDirection);
                 level.setBlock(offset, hangableBlockState, Block.UPDATE_ALL);
+                hangableBlock.setPlacedBy(level, offset, hangableBlockState, player, stack);
                 if (!player.isCreative()) {
                     stack.shrink(1);
                 }
-                hangableBlock.setPlacedBy(level, offset, hangableBlockState, player, stack);
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }

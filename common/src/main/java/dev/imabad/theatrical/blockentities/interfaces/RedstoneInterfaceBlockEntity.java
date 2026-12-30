@@ -47,7 +47,13 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
 
     @Override
     public void read(CompoundTag compoundTag) {
-        channelStartPoint = compoundTag.getInt("channelStartPoint");
+        UUID oldNetwork = this.networkId;
+        int oldUniverse = this.dmxUniverse;
+        boolean attachedServer = level != null && !level.isClientSide && level.getServer() != null;
+
+        if (compoundTag.contains("channelStartPoint")) {
+            channelStartPoint = compoundTag.getInt("channelStartPoint");
+        }
         if(compoundTag.contains("dmxUniverse")){
             dmxUniverse = compoundTag.getInt("dmxUniverse");
         }
@@ -56,6 +62,17 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
         }
         if(compoundTag.contains("network")){
             networkId = compoundTag.getUUID("network");
+        }
+
+        if (attachedServer && (!Objects.equals(oldNetwork, this.networkId) || oldUniverse != this.dmxUniverse)) {
+            var oldNet = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(oldNetwork);
+            if (oldNet != null) {
+                int newUniverse = this.dmxUniverse;
+                this.dmxUniverse = oldUniverse;
+                oldNet.dmx().removeConsumer(this, getBlockPos());
+                this.dmxUniverse = newUniverse;
+            }
+            addConsumer();
         }
     }
 
@@ -158,7 +175,9 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
         this.channelStartPoint = channelStartPoint;
         this.setChanged();
         updateConsumer();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     public void setUniverse(int universe) {
@@ -175,6 +194,7 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
     }
 
     private void updateConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             network.dmx().updateConsumer(this);
@@ -182,6 +202,7 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
     }
 
     private void addConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             if(deviceId == null){
@@ -192,6 +213,7 @@ public class RedstoneInterfaceBlockEntity extends ClientSyncBlockEntity implemen
     }
 
     private void removeConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             network.dmx().removeConsumer(this, getBlockPos());

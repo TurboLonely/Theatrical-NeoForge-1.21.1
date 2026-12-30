@@ -152,7 +152,7 @@ public class PipeBlock extends DirectionalBlock implements Support {
             } else {
                 offset = pos.relative(Direction.DOWN);
             }
-            if (!level.getBlockState(offset).isAir()) {
+            if (!level.isInWorldBounds(offset) || !level.mayInteract(player, offset) || !level.getBlockState(offset).isAir()) {
                 return ItemInteractionResult.FAIL;
             }
             if (!level.isClientSide) {
@@ -168,10 +168,10 @@ public class PipeBlock extends DirectionalBlock implements Support {
                         .setValue(HangableBlock.HANGING, true)
                         .setValue(HangableBlock.HANG_DIRECTION, hangDirection);
                 level.setBlock(offset, hangableBlockState, Block.UPDATE_ALL);
+                hangableBlock.setPlacedBy(level, offset, hangableBlockState, player, stack);
                 if (!player.isCreative()) {
                     stack.shrink(1);
                 }
-                hangableBlock.setPlacedBy(level, offset, hangableBlockState, player, stack);
             }
             return ItemInteractionResult.sidedSuccess(level.isClientSide);
         }

@@ -25,8 +25,8 @@ public record ListConsumers(int universe, List<DMXDevice> dmxDevices) implements
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        if(context.getEnv() == EnvType.CLIENT){
-            TheatricalClient.handleListConsumers(this);
+        if (context.getEnv() == EnvType.CLIENT) {
+            context.queue(() -> TheatricalClient.handleListConsumers(this));
         }
     }
 

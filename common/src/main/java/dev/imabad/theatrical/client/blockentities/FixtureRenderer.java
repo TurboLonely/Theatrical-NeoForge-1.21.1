@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import dev.imabad.theatrical.blockentities.light.BaseLightBlockEntity;
 import dev.imabad.theatrical.blocks.HangableBlock;
 import dev.imabad.theatrical.blocks.light.MovingLightBlock;
+import dev.imabad.theatrical.client.IrisCompat;
 import dev.imabad.theatrical.client.LazyRenderers;
 import dev.imabad.theatrical.client.TheatricalRenderTypes;
 import dev.imabad.theatrical.config.TheatricalConfig;
@@ -33,32 +34,36 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
         boolean isHanging = blockState.getValue(HangableBlock.HANGING);
         Direction facing = blockState.getValue(MovingLightBlock.FACING);
         renderModel(blockEntity, poseStack, vertexConsumer, facing, partialTick, isFlipped, blockState, isHanging, packedLight, packedOverlay);
-        beforeRenderBeam(blockEntity, poseStack, vertexConsumer, multiBufferSource, facing, partialTick, isFlipped, blockState, isHanging, packedLight, packedOverlay);
-        if(shouldRenderBeam(blockEntity)){
-            LazyRenderers.addLazyRender(new LazyRenderers.LazyRenderer() {
-                @Override
-                public void render(MultiBufferSource.BufferSource bufferSource, PoseStack poseStack, Camera camera, float partialTick) {
-                    poseStack.pushPose();
-                    Vec3 offset = Vec3.atLowerCornerOf(blockEntity.getBlockPos()).subtract(camera.getPosition());
-                    poseStack.translate(offset.x, offset.y, offset.z);
-                    preparePoseStack(blockEntity, poseStack, facing, partialTick, isFlipped, blockState, isHanging);
-                    VertexConsumer beamConsumer = bufferSource.getBuffer(TheatricalRenderTypes.BEAM);
-                    float[] beamStart = blockEntity.getFixture().getBeamStartPosition();
-                    poseStack.translate(beamStart[0], beamStart[1], beamStart[2]);
-                    float intensity = blockEntity.getIntensity();
-                    int color = blockEntity.getColour();
-                    if(color != 0) {
-                        double opacity = TheatricalConfig.INSTANCE.CLIENT.beamOpacity;
-                        renderLightBeam(beamConsumer, poseStack, blockEntity, partialTick, (float) ((intensity * opacity) / 255f), blockEntity.getFixture().getBeamWidth(), (float) blockEntity.getDistance(), color);
+        // Skip beam/lazy submissions during Iris shadow passes so opaque fixture models still cast
+        // real shadows without duplicating beams or polluting LazyRenderers.
+        if (!IrisCompat.isRenderingShadowPass()) {
+            beforeRenderBeam(blockEntity, poseStack, vertexConsumer, multiBufferSource, facing, partialTick, isFlipped, blockState, isHanging, packedLight, packedOverlay);
+            if(shouldRenderBeam(blockEntity)){
+                LazyRenderers.addLazyRender(new LazyRenderers.LazyRenderer() {
+                    @Override
+                    public void render(MultiBufferSource.BufferSource bufferSource, PoseStack poseStack, Camera camera, float partialTick) {
+                        poseStack.pushPose();
+                        Vec3 offset = Vec3.atLowerCornerOf(blockEntity.getBlockPos()).subtract(camera.getPosition());
+                        poseStack.translate(offset.x, offset.y, offset.z);
+                        preparePoseStack(blockEntity, poseStack, facing, partialTick, isFlipped, blockState, isHanging);
+                        VertexConsumer beamConsumer = bufferSource.getBuffer(TheatricalRenderTypes.getBeam());
+                        float[] beamStart = blockEntity.getFixture().getBeamStartPosition();
+                        poseStack.translate(beamStart[0], beamStart[1], beamStart[2]);
+                        float intensity = blockEntity.getIntensity();
+                        int color = blockEntity.getColour();
+                        if(color != 0) {
+                            double opacity = TheatricalConfig.INSTANCE.CLIENT.beamOpacity;
+                            renderLightBeam(beamConsumer, poseStack, blockEntity, partialTick, (float) ((intensity * opacity) / 255f), blockEntity.getFixture().getBeamWidth(), (float) blockEntity.getDistance(), color);
+                        }
+                        poseStack.popPose();
                     }
-                    poseStack.popPose();
-                }
 
-                @Override
-                public Vec3 getPos(float partialTick) {
-                    return blockEntity.getBlockPos().getCenter();
-                }
-            });
+                    @Override
+                    public Vec3 getPos(float partialTick) {
+                        return blockEntity.getBlockPos().getCenter();
+                    }
+                });
+            }
         }
         poseStack.popPose();
     }
@@ -122,7 +127,7 @@ public abstract class FixtureRenderer<T extends BaseLightBlockEntity> implements
 
     @Override
     public boolean shouldRenderOffScreen(T blockEntity) {
-        return true;
+        return blockEntity.getIntensity() > 0 || blockEntity.getPrevIntensity() > 0;
     }
 
     @Override

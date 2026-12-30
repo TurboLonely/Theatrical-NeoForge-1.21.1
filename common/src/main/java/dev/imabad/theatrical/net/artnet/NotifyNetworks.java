@@ -28,7 +28,7 @@ public record NotifyNetworks(Map<UUID, String> networks) implements CustomPacket
     );
 
     public void handle(NetworkManager.PacketContext context) {
-        TheatricalClient.getArtNetManager().populateNetworks(networks);
+        context.queue(() -> TheatricalClient.getArtNetManager().populateNetworks(networks));
     }
 
     @Override

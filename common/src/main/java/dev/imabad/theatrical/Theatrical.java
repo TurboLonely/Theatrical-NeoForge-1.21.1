@@ -70,11 +70,7 @@ public class Theatrical {
                 }
             }
         });
-        LifecycleEvent.SERVER_LEVEL_UNLOAD.register(world -> {
-            if(world.dimension().equals(Level.OVERWORLD)){
-                TheatricalNetworkData.unloadLevel();
-            }
-        });
+        LifecycleEvent.SERVER_STOPPED.register(server -> TheatricalNetworkData.unloadLevel());
         CommandRegistrationEvent.EVENT.register((dispatcher, registry, selection) -> {
             NetworkCommand.register(dispatcher);
         });

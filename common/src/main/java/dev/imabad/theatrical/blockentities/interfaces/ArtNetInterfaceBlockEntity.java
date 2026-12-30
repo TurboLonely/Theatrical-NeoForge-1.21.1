@@ -1,17 +1,11 @@
 package dev.imabad.theatrical.blockentities.interfaces;
 
-import dev.architectury.networking.NetworkManager;
-import dev.imabad.theatrical.TheatricalClient;
 import dev.imabad.theatrical.api.dmx.BelongsToNetwork;
 import dev.imabad.theatrical.blockentities.BlockEntities;
 import dev.imabad.theatrical.blockentities.ClientSyncBlockEntity;
-import dev.imabad.theatrical.client.dmx.ArtNetManager;
-import dev.imabad.theatrical.client.dmx.TheatricalArtNetClient;
 import dev.imabad.theatrical.config.TheatricalConfig;
-import dev.imabad.theatrical.net.artnet.SendArtNetData;
 import dev.imabad.theatrical.networks.TheatricalNetworkData;
 import dev.imabad.theatrical.util.UUIDUtil;
-import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
@@ -20,7 +14,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -43,49 +36,23 @@ public class ArtNetInterfaceBlockEntity extends ClientSyncBlockEntity implements
         if (!level.isClientSide || !(be instanceof ArtNetInterfaceBlockEntity tile)) {
             return;
         }
-        tile.clientTick();
+        dev.imabad.theatrical.client.dmx.ArtNetInterfaceClientHelper.clientTick(tile);
     }
 
-    private void clientTick() {
-        if (!isOwnedByCurrentClient()) {
-            return;
-        }
-        if (networkId == null || UUIDUtil.NULL.equals(networkId)) {
-            return;
-        }
-        if (Minecraft.getInstance().getConnection() == null) {
-            return;
-        }
-        ArtNetManager manager = TheatricalClient.getArtNetManager();
-        if (manager == null) {
-            return;
-        }
-        TheatricalArtNetClient client = manager.getClient(this.ip);
-        if (client == null || !client.isRunning() || !client.hasReceivedPacket()) {
-            return;
-        }
-        // Avoid duplicate forwarding if the global Art-Net client already forwards this exact universe to the same network.
-        if (client == manager.getDefaultClientIfRunning()
-                && TheatricalConfig.INSTANCE.CLIENT.artnetEnabled
-                && Objects.equals(this.networkId, manager.getNetworkId())
-                && client.getNetworkUniverse(this.subnet, this.universe) == this.universe) {
-            return;
-        }
-        long packetMs = client.getLastPacketMS();
-        if (packetMs == lastCheckedPacketMs) {
-            return;
-        }
-        lastCheckedPacketMs = packetMs;
-        byte[] data = client.readDmxData(this.subnet, this.universe);
-        if (data == null || data.length == 0) {
-            return;
-        }
-        if (lastSentDmx != null && Arrays.equals(lastSentDmx, data)) {
-            return;
-        }
-        byte[] copy = Arrays.copyOf(data, data.length);
-        lastSentDmx = copy;
-        NetworkManager.sendToServer(new SendArtNetData(this.networkId, this.universe, copy));
+    public byte[] getLastSentDmx() {
+        return lastSentDmx;
+    }
+
+    public void setLastSentDmx(byte[] lastSentDmx) {
+        this.lastSentDmx = lastSentDmx;
+    }
+
+    public long getLastCheckedPacketMs() {
+        return lastCheckedPacketMs;
+    }
+
+    public void setLastCheckedPacketMs(long lastCheckedPacketMs) {
+        this.lastCheckedPacketMs = lastCheckedPacketMs;
     }
 
     @Override
@@ -120,7 +87,7 @@ public class ArtNetInterfaceBlockEntity extends ClientSyncBlockEntity implements
         if (level != null && level.getServer() != null) {
             var dmxData = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
             if (dmxData != null) {
-                dmxData.dmx().getConsumersInRange(universe, getBlockPos(), TheatricalConfig.INSTANCE.COMMON.wirelessDMXRadius)
+                dmxData.dmx().getConsumersInRange(universe, level.dimension(), getBlockPos(), TheatricalConfig.INSTANCE.COMMON.wirelessDMXRadius)
                         .forEach(dmxConsumer -> dmxConsumer.consume(data));
             }
         }
@@ -130,33 +97,19 @@ public class ArtNetInterfaceBlockEntity extends ClientSyncBlockEntity implements
         if (level == null || !level.isClientSide) {
             return false;
         }
-        var player = Minecraft.getInstance().player;
-        if (player == null) {
-            return false;
-        }
-        return ownerUUID == null || ownerUUID.equals(player.getUUID());
+        return dev.imabad.theatrical.client.dmx.ArtNetInterfaceClientHelper.isOwnedByCurrentClient(ownerUUID);
     }
 
     public boolean hasReceivedPacket() {
         if (level != null && level.isClientSide) {
-            ArtNetManager manager = TheatricalClient.getArtNetManager();
-            if (manager == null) {
-                return false;
-            }
-            TheatricalArtNetClient client = manager.getClient(this.ip);
-            return client != null && client.hasReceivedPacket();
+            return dev.imabad.theatrical.client.dmx.ArtNetInterfaceClientHelper.hasReceivedPacket(this.ip);
         }
         return false;
     }
 
     public long getLastReceivedPacket() {
         if (level != null && level.isClientSide) {
-            ArtNetManager manager = TheatricalClient.getArtNetManager();
-            if (manager == null) {
-                return 0;
-            }
-            TheatricalArtNetClient client = manager.getClient(this.ip);
-            return client != null ? client.getLastPacketMS() : 0;
+            return dev.imabad.theatrical.client.dmx.ArtNetInterfaceClientHelper.getLastReceivedPacket(this.ip);
         }
         return 0;
     }
@@ -208,6 +161,7 @@ public class ArtNetInterfaceBlockEntity extends ClientSyncBlockEntity implements
     public void updateConfig(String ipAddress, int dmxUniverse) {
         this.ip = ipAddress;
         this.universe = dmxUniverse;
+        this.subnet = (dmxUniverse >> 4) & 0x0F;
         this.lastSentDmx = null;
         this.lastCheckedPacketMs = 0;
         setChanged();

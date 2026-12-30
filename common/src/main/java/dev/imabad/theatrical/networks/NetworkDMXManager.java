@@ -9,7 +9,11 @@ import dev.imabad.theatrical.net.artnet.NotifyConsumerChange;
 import io.netty.util.collection.IntObjectHashMap;
 import io.netty.util.collection.IntObjectMap;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
@@ -20,8 +24,15 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public class NetworkDMXManager {
 
-    private final IntObjectMap<Map<BlockPos, DMXConsumer>> dmxUniverseToNodeMap = new IntObjectHashMap<>();
+    private final IntObjectMap<Map<GlobalPos, DMXConsumer>> dmxUniverseToNodeMap = new IntObjectHashMap<>();
     private final Set<ServerPlayer> knownSenders = ConcurrentHashMap.newKeySet();
+
+    private static GlobalPos keyFor(DMXConsumer consumer, BlockPos pos) {
+        ResourceKey<Level> dim = (consumer instanceof BlockEntity be && be.getLevel() != null)
+                ? be.getLevel().dimension()
+                : Level.OVERWORLD;
+        return GlobalPos.of(dim, pos.immutable());
+    }
 
     public void addSender(ServerPlayer player) {
         if (player != null) {
@@ -46,8 +57,8 @@ public class NetworkDMXManager {
     }
 
     public void addConsumer(BlockPos pos, DMXConsumer consumer) {
-        Map<BlockPos, DMXConsumer> universe = dmxUniverseToNodeMap.computeIfAbsent(consumer.getUniverse(), (uni) -> new ConcurrentHashMap<>());
-        universe.put(pos, consumer);
+        Map<GlobalPos, DMXConsumer> universe = dmxUniverseToNodeMap.computeIfAbsent(consumer.getUniverse(), (uni) -> new ConcurrentHashMap<>());
+        universe.put(keyFor(consumer, pos), consumer);
         dmxUniverseToNodeMap.put(consumer.getUniverse(), universe);
         if (!knownSenders.isEmpty() && consumer.getDeviceId() != null) {
             broadcastChange(new NotifyConsumerChange(consumer.getUniverse(),
@@ -68,11 +79,11 @@ public class NetworkDMXManager {
     }
 
     public void removeConsumer(DMXConsumer consumer, BlockPos pos) {
-        Map<BlockPos, DMXConsumer> universe = dmxUniverseToNodeMap.get(consumer.getUniverse());
+        Map<GlobalPos, DMXConsumer> universe = dmxUniverseToNodeMap.get(consumer.getUniverse());
         if (universe == null) {
             return;
         }
-        universe.remove(pos);
+        universe.remove(keyFor(consumer, pos));
         if (!knownSenders.isEmpty() && consumer.getDeviceId() != null) {
             broadcastChange(new NotifyConsumerChange(consumer.getUniverse(), NotifyConsumerChange.ChangeType.REMOVE,
                     new DMXDevice(consumer.getDeviceId(), 0, 0, 0,
@@ -82,17 +93,17 @@ public class NetworkDMXManager {
 
     @Nullable
     public Collection<DMXConsumer> getConsumers(int universe) {
-        Map<BlockPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
+        Map<GlobalPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
         return map != null ? map.values() : null;
     }
 
     @Nullable
-    public BlockPos getConsumerPos(int universe, RDMDeviceId deviceId) {
-        Map<BlockPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
+    public GlobalPos getConsumerLocation(int universe, RDMDeviceId deviceId) {
+        Map<GlobalPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
         if (map == null || deviceId == null) {
             return null;
         }
-        for (Map.Entry<BlockPos, DMXConsumer> entry : map.entrySet()) {
+        for (Map.Entry<GlobalPos, DMXConsumer> entry : map.entrySet()) {
             if (deviceId.equals(entry.getValue().getDeviceId())) {
                 return entry.getKey();
             }
@@ -100,16 +111,30 @@ public class NetworkDMXManager {
         return null;
     }
 
+    @Nullable
+    public BlockPos getConsumerPos(int universe, RDMDeviceId deviceId) {
+        GlobalPos loc = getConsumerLocation(universe, deviceId);
+        return loc != null ? loc.pos() : null;
+    }
+
     public Collection<DMXConsumer> getConsumersInRange(int universe, BlockPos fromPos, int radius) {
+        return getConsumersInRange(universe, null, fromPos, radius);
+    }
+
+    public Collection<DMXConsumer> getConsumersInRange(int universe, @Nullable ResourceKey<Level> dimension, BlockPos fromPos, int radius) {
         Collection<DMXConsumer> consumers = new HashSet<>();
-        Map<BlockPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
+        Map<GlobalPos, DMXConsumer> map = dmxUniverseToNodeMap.get(universe);
         if (map == null || map.isEmpty()) {
             return consumers;
         }
         double maxDistSq = (double) radius * (double) radius;
-        for (Map.Entry<BlockPos, DMXConsumer> entry : map.entrySet()) {
-            BlockPos target = entry.getKey();
-            if (fromPos.distToCenterSqr(target.getX(), target.getY(), target.getZ()) <= maxDistSq) {
+        for (Map.Entry<GlobalPos, DMXConsumer> entry : map.entrySet()) {
+            GlobalPos target = entry.getKey();
+            if (dimension != null && !dimension.equals(target.dimension())) {
+                continue;
+            }
+            BlockPos pos = target.pos();
+            if (fromPos.distToCenterSqr(pos.getX(), pos.getY(), pos.getZ()) <= maxDistSq) {
                 consumers.add(entry.getValue());
             }
         }

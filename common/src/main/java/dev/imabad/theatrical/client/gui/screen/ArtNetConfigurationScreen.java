@@ -1,6 +1,7 @@
 package dev.imabad.theatrical.client.gui.screen;
 
 import dev.imabad.theatrical.TheatricalClient;
+import dev.imabad.theatrical.client.dmx.TheatricalArtNetClient;
 import dev.imabad.theatrical.client.gui.widgets.ArtNetUniverseConfigurationList;
 import dev.imabad.theatrical.client.gui.widgets.LabeledEditBox;
 import dev.imabad.theatrical.config.ConfigHandler;
@@ -25,6 +26,7 @@ import net.minecraft.network.chat.MutableComponent;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -35,7 +37,7 @@ public class ArtNetConfigurationScreen extends Screen {
     private Checkbox universeEnabled;
     private Button deleteConfig;
     private IntObjectMap<UniverseConfig> universeConfigs = new IntObjectHashMap<>();
-    private final String ipAddress;
+    private String ipAddress;
     private boolean enabled;
     private UUID networkId;
     private final Screen lastScreen;
@@ -56,6 +58,12 @@ public class ArtNetConfigurationScreen extends Screen {
 
     @Override
     protected void init() {
+        if (this.ipAddressBox != null) {
+            this.ipAddress = this.ipAddressBox.getValue();
+        }
+        if (this.configList != null) {
+            saveCurrentSelection();
+        }
         super.init();
         layout = new GridLayout();
 //        layout = LinearLayout.vertical();
@@ -172,6 +180,9 @@ public class ArtNetConfigurationScreen extends Screen {
                 this.configList.getSelected().getConfig().universe = newUniverse;
                 this.configList.getSelected().getConfig().enabled = universeEnabled.selected();
                 if (this.configList.getSelected().getNetworkUniverse() != newAddress) {
+                    if (universeConfigs.containsKey(newAddress)) {
+                        return false;
+                    }
                     int oldAddress = this.configList.getSelected().getNetworkUniverse();
                     universeConfigs.put(newAddress, this.configList.getSelected().getConfig());
                     universeConfigs.remove(oldAddress);
@@ -246,13 +257,18 @@ public class ArtNetConfigurationScreen extends Screen {
 //                universe[i] = val;
 //                setValueFor(i + 1, val);
 //            }
-            boolean hasChangedIP = !Objects.equals(TheatricalConfig.INSTANCE.CLIENT.artNetIP, ipAddressBox.getValue()) && TheatricalConfig.INSTANCE.CLIENT.artNetIP != null;
-            TheatricalConfig.INSTANCE.CLIENT.artNetIP = ipAddressBox.getValue().trim();
+            String trimmedIp = ipAddressBox.getValue().trim();
+            String prevIp = TheatricalConfig.INSTANCE.CLIENT.artNetIP != null
+                    ? TheatricalConfig.INSTANCE.CLIENT.artNetIP.trim()
+                    : "";
+            boolean hasChangedIP = !Objects.equals(prevIp, trimmedIp);
+            this.ipAddress = trimmedIp;
+            TheatricalConfig.INSTANCE.CLIENT.artNetIP = trimmedIp;
             TheatricalConfig.INSTANCE.CLIENT.artnetEnabled = enabled;
             if(!Objects.equals(networkId, TheatricalClient.getArtNetManager().getNetworkId())) {
                 TheatricalClient.getArtNetManager().setNetworkId(networkId);
             }
-            TheatricalConfig.INSTANCE.CLIENT.universes = universeConfigs;
+            TheatricalConfig.INSTANCE.CLIENT.universes = new ConcurrentHashMap<>(universeConfigs);
             ConfigHandler.INSTANCE.saveConfig(ConfigHandler.ConfigSide.CLIENT);
             boolean isInGame = Minecraft.getInstance().level != null;
             if(isInGame) {
@@ -261,10 +277,10 @@ public class ArtNetConfigurationScreen extends Screen {
                 } else {
                     if (hasChangedIP) {
                         TheatricalClient.getArtNetManager().shutdownClients();
-                        TheatricalClient.getArtNetManager().getClient();
                     }
-                    if(TheatricalClient.getArtNetManager().getClient() != null) {
-                        TheatricalClient.getArtNetManager().getClient().refreshSubscriptions();
+                    TheatricalArtNetClient client = TheatricalClient.getArtNetManager().getClient();
+                    if (client != null) {
+                        client.refreshSubscriptions();
                     }
                 }
             }
@@ -297,11 +313,12 @@ public class ArtNetConfigurationScreen extends Screen {
 //            renderLabel(guiGraphics, "artneti.notAuthorized", 5,75);
 //        } else {
         if(TheatricalConfig.INSTANCE.CLIENT.artnetEnabled) {
-            if (TheatricalClient.getArtNetManager().getClient() != null && TheatricalClient.getArtNetManager().getClient().hasReceivedPacket()) {
-                long inSeconds = Math.round((float) (System.currentTimeMillis() - TheatricalClient.getArtNetManager().getClient().getLastPacketMS()) / 1000);
-                renderLabel(guiGraphics, "artneti.lastReceived", -50, ipAddressBox.getY() + 5, inSeconds);
+            TheatricalArtNetClient client = TheatricalClient.getArtNetManager().getDefaultClientIfRunning();
+            if (client != null && client.hasReceivedPacket()) {
+                long inSeconds = Math.round((float) (System.currentTimeMillis() - client.getLastPacketMS()) / 1000);
+                renderLabel(guiGraphics, "artneti.lastReceived", 80, ipAddressBox.getY() + 5, inSeconds);
             } else {
-                renderLabel(guiGraphics, "artneti.notConnected", -50, ipAddressBox.getY() + 5);
+                renderLabel(guiGraphics, "artneti.notConnected", 80, ipAddressBox.getY() + 5);
             }
         }
 //        }
@@ -309,7 +326,9 @@ public class ArtNetConfigurationScreen extends Screen {
 
     private void renderLabel(GuiGraphics guiGraphics, String translationKey, int offSetX, int offSetY, Object... replacements){
         MutableComponent translatable = Component.translatable(translationKey, replacements);
-        guiGraphics.drawString(font, translatable, xCenter + (this.font.width(translatable.getString()) / 2) + offSetX, offSetY, 0xffffff, false);
+        int centeredX = xCenter - (this.font.width(translatable) / 2) + offSetX;
+        int minX = ipAddressBox != null ? ipAddressBox.getX() + ipAddressBox.getWidth() + 10 : centeredX;
+        guiGraphics.drawString(font, translatable, Math.max(centeredX, minX), offSetY, 0xffffff, false);
     }
 
     @Override

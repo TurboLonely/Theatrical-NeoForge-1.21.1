@@ -108,6 +108,9 @@ public class BasicLightingDeskBlockEntity extends ClientSyncBlockEntity implemen
                     isFadingOut = false;
                     if (fadeInTicksRemaining > 0) {
                         Arrays.fill(fadeAccumulator, 0f);
+                    } else if (activeCue != null) {
+                        System.arraycopy(activeCue.getFaders(), 0, this.faders, 0, Math.min(this.faders.length, activeCue.getFaders().length));
+                        setChanged();
                     }
                 }
             } else {
@@ -268,6 +271,9 @@ public class BasicLightingDeskBlockEntity extends ClientSyncBlockEntity implemen
 
     public void toggleMode() {
         this.isRunMode = !this.isRunMode;
+        if (this.isRunMode && !this.storedSteps.isEmpty() && !this.storedSteps.containsKey(this.currentStep)) {
+            this.currentStep = this.getFirst();
+        }
         markDeskChanged(false);
     }
 

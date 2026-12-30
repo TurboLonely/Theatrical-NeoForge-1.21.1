@@ -27,6 +27,13 @@ public abstract class BaseFocusableLightBlock extends BaseLightBlock {
             if (!level.isClientSide()) {
                 if (level.getBlockEntity(pos) instanceof FocusableFixture focusableFixture) {
                     GlobalPos currentTarget = stack.get(DataComponents.FIXTURE_FOCUSER_TARGET.get());
+                    // Auto-clear stale target if the previously focused fixture was broken/removed.
+                    if (currentTarget != null && currentTarget.dimension().equals(level.dimension())
+                            && level.isLoaded(currentTarget.pos())
+                            && !(level.getBlockEntity(currentTarget.pos()) instanceof FocusableFixture)) {
+                        stack.remove(DataComponents.FIXTURE_FOCUSER_TARGET.get());
+                        currentTarget = null;
+                    }
                     if (currentTarget == null && focusableFixture.getTrackingEntity() == null) {
                         focusableFixture.setTrackingEntity(player);
                         stack.set(DataComponents.FIXTURE_FOCUSER_TARGET.get(), GlobalPos.of(level.dimension(), pos));

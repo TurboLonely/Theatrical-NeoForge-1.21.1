@@ -43,9 +43,17 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
 
     @Override
     public void read(CompoundTag compoundTag) {
+        UUID oldNetwork = this.networkId;
+        int oldUniverse = this.dmxUniverse;
+        boolean attachedServer = level != null && !level.isClientSide && level.getServer() != null;
+
         super.read(compoundTag);
-        channelCount = compoundTag.getInt("channelCount");
-        channelStartPoint = compoundTag.getInt("channelStartPoint");
+        if (compoundTag.contains("channelCount")) {
+            channelCount = compoundTag.getInt("channelCount");
+        }
+        if (compoundTag.contains("channelStartPoint")) {
+            channelStartPoint = compoundTag.getInt("channelStartPoint");
+        }
         if(compoundTag.contains("dmxUniverse")){
             dmxUniverse = compoundTag.getInt("dmxUniverse");
         }
@@ -54,6 +62,17 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
         }
         if(compoundTag.contains("network")){
             networkId = compoundTag.getUUID("network");
+        }
+
+        if (attachedServer && (!Objects.equals(oldNetwork, this.networkId) || oldUniverse != this.dmxUniverse)) {
+            var oldNet = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(oldNetwork);
+            if (oldNet != null) {
+                int newUniverse = this.dmxUniverse;
+                this.dmxUniverse = oldUniverse;
+                oldNet.dmx().removeConsumer(this, getBlockPos());
+                this.dmxUniverse = newUniverse;
+            }
+            addConsumer();
         }
     }
 
@@ -103,7 +122,9 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
         this.dmxUniverse = dmxUniverse;
         addConsumer();
         setChanged();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
 
     public void setChannelCount(int channelCount) {
@@ -117,21 +138,26 @@ public abstract class BaseDMXConsumerLightBlockEntity extends BaseLightBlockEnti
         this.channelStartPoint = channelStartPoint;
         updateConsumer();
         setChanged();
-        level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        if (level != null && !level.isClientSide) {
+            level.sendBlockUpdated(getBlockPos(), getBlockState(), getBlockState(), Block.UPDATE_CLIENTS);
+        }
     }
     private void updateConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             network.dmx().updateConsumer(this);
         }
     }
     private void removeConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             network.dmx().removeConsumer(this, getBlockPos());
         }
     }
     private void addConsumer(){
+        if (level == null || level.isClientSide || level.getServer() == null) return;
         var network = TheatricalNetworkData.getInstance(level.getServer().overworld()).getNetwork(networkId);
         if (network != null) {
             if(deviceId == null){

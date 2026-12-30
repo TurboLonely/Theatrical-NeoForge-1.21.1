@@ -23,13 +23,18 @@ public record RequestNetworks() implements CustomPacketPayload {
     public static final StreamCodec<RegistryFriendlyByteBuf, RequestNetworks> STREAM_CODEC = StreamCodec.unit(new RequestNetworks());
 
     public void handle(NetworkManager.PacketContext context) {
-        Level level = context.getPlayer().level();
-        if(level.getServer() != null ) {
-            List<TheatricalNetwork> networksForPlayer = TheatricalNetworkData.getInstance(level.getServer().overworld())
-                    .getNetworksForPlayer(context.getPlayer().getUUID());
-            Map<UUID, String> collect = networksForPlayer.stream().collect(Collectors.toMap(TheatricalNetwork::id, TheatricalNetwork::name));
-            NetworkManager.sendToPlayer((ServerPlayer) context.getPlayer(), new NotifyNetworks(collect));
-        }
+        context.queue(() -> {
+            if (!(context.getPlayer() instanceof ServerPlayer serverPlayer)) {
+                return;
+            }
+            Level level = serverPlayer.level();
+            if (level.getServer() != null) {
+                List<TheatricalNetwork> networksForPlayer = TheatricalNetworkData.getInstance(level.getServer().overworld())
+                        .getNetworksForPlayer(serverPlayer.getUUID());
+                Map<UUID, String> collect = networksForPlayer.stream().collect(Collectors.toMap(TheatricalNetwork::id, TheatricalNetwork::name));
+                NetworkManager.sendToPlayer(serverPlayer, new NotifyNetworks(collect));
+            }
+        });
     }
 
     @Override

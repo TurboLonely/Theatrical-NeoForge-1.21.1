@@ -33,7 +33,9 @@ public class FaderWidget extends AbstractWidget {
         isHovered = mouseX >= getX() && mouseY >= getY() && mouseX < getX() + width && mouseY < getY() + height;
         RenderSystem.disableDepthTest();
         guiGraphics.blit(background, getX(), getY(), getWidth(), getHeight(), 0, 126, 10, 51, 256, 256);
-        guiGraphics.blit(background, getX() + 1, (getY() + (height - 7)) - (int) ((this.value / 255f) * 50), 8, 11, 10, 126, 8, 11, 256, 256);
+        int travel = Math.max(1, this.height - 11);
+        int knobY = getY() + travel - Math.round((this.value / 255f) * travel);
+        guiGraphics.blit(background, getX() + 1, knobY, 8, 11, 10, 126, 8, 11, 256, 256);
         RenderSystem.enableDepthTest();
     }
 
@@ -55,6 +57,10 @@ public class FaderWidget extends AbstractWidget {
 
     public int getValue() {
         return value;
+    }
+
+    public void setValue(int value) {
+        this.value = Math.max(0, Math.min(255, value));
     }
 
     public boolean isDragging() {

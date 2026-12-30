@@ -40,6 +40,9 @@ public record ConfigureConfigurationCard(UUID network, int dmxAddress,
     public void handle(NetworkManager.PacketContext context) {
         context.queue(() -> {
             Player player = context.getPlayer();
+            if (player == null) {
+                return;
+            }
             ItemStack itemStack = null;
             if(player.getItemInHand(InteractionHand.MAIN_HAND).getItem() == Items.CONFIGURATION_CARD.get()){
                 itemStack = player.getItemInHand(InteractionHand.MAIN_HAND);
@@ -47,10 +50,12 @@ public record ConfigureConfigurationCard(UUID network, int dmxAddress,
                 itemStack = player.getItemInHand(InteractionHand.OFF_HAND);
             }
             if(itemStack != null){
+                int safeAddress = Math.max(1, Math.min(dmxAddress, 512));
+                int safeUniverse = Math.max(0, Math.min(dmxUniverse, 32767));
                 ConfigurationCardData data = new ConfigurationCardData(
-                        network,
-                        dmxUniverse,
-                        dmxAddress,
+                        network != null ? network : dev.imabad.theatrical.util.UUIDUtil.NULL,
+                        safeUniverse,
+                        safeAddress,
                         autoIncrement,
                         universeEnabled,
                         addressEnabled

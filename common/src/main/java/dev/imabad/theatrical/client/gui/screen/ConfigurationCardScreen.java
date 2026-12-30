@@ -56,13 +56,13 @@ public class ConfigurationCardScreen extends Screen {
         layout.addChild(new BetterStringWidget(Component.translatable("screen.configurationcard"), this.font).setColor(4210752).setShadow(false), 1, 1, 1, 4);
         this.dmxUniverse = new LabeledEditBox(this.font, xCenter, yCenter, 50, 10, Component.translatable("artneti.dmxUniverse"));
         this.dmxUniverse.setValue(Integer.toString(itemData.dmxUniverse()));
-        layout.addChild(dmxUniverse, 2, 1, 1, 4,  LayoutSettings.defaults().alignHorizontallyCenter().alignVerticallyMiddle().padding(10));
+        layout.addChild(dmxUniverse, 2, 1, 1, 2,  LayoutSettings.defaults().alignHorizontallyRight().alignVerticallyMiddle().padding(10));
         enableUniverse = new BetterCheckbox(xCenter, yCenter, Component.translatable("artneti.dmxUniverse.enable"),
                 font, 10, 10, itemData.universeEnabled(), (aBoolean, value) -> {
             dmxUniverse.active = value;
         });
         dmxUniverse.active = enableUniverse.selected();
-        layout.addChild(enableUniverse, 2, 2, 1, 1,  LayoutSettings.defaults().alignHorizontallyLeft().alignVerticallyMiddle());
+        layout.addChild(enableUniverse, 2, 3, 1, 2,  LayoutSettings.defaults().alignHorizontallyLeft().alignVerticallyMiddle());
         layout.addChild(new CycleButton.Builder<UUID>((networkId) ->
         {
             if (TheatricalClient.getArtNetManager().getKnownNetworks().containsKey(networkId)) {
@@ -80,13 +80,13 @@ public class ConfigurationCardScreen extends Screen {
 
         this.dmxAddress = new LabeledEditBox(this.font, xCenter, yCenter, 50, 10, Component.translatable("fixture.dmxStart"));
         this.dmxAddress.setValue(Integer.toString(itemData.dmxAddress()));
-        layout.addChild(dmxAddress, 4, 1, 1, 4, LayoutSettings.defaults().alignHorizontallyCenter().alignVerticallyMiddle().padding(10));
+        layout.addChild(dmxAddress, 4, 1, 1, 2, LayoutSettings.defaults().alignHorizontallyRight().alignVerticallyMiddle().padding(10));
 
         enableAddress = new BetterCheckbox(xCenter, yCenter, Component.translatable("artneti.dmxAddress.enable"),
                 font, 10, 10, itemData.addressEnabled(),
                 ((checkbox, bl) -> dmxAddress.active = bl));
         dmxAddress.active = enableAddress.selected();
-        layout.addChild(enableAddress, 4, 2, 1, 1,  LayoutSettings.defaults().alignHorizontallyLeft().alignVerticallyMiddle());
+        layout.addChild(enableAddress, 4, 3, 1, 2,  LayoutSettings.defaults().alignHorizontallyLeft().alignVerticallyMiddle());
         this.autoIncrement = Checkbox.builder(Component.translatable("screen.configurationcard.autoincrement"), font)
                 .pos(xCenter, yCenter)
                 .selected(itemData.autoIncrement())
@@ -117,12 +117,16 @@ public class ConfigurationCardScreen extends Screen {
 
     protected void update(){
         try {
-            int dmx = Integer.parseInt(this.dmxAddress.getValue());
-            if (dmx > 512 || dmx < 0) {
+            int dmx = enableAddress.selected()
+                    ? Integer.parseInt(this.dmxAddress.getValue().trim())
+                    : Math.max(1, Math.min(512, itemData.dmxAddress()));
+            if (dmx > 512 || dmx < 1) {
                 return;
             }
-            int universe = Integer.parseInt(this.dmxUniverse.getValue());
-            if (universe < 0) {
+            int universe = enableUniverse.selected()
+                    ? Integer.parseInt(this.dmxUniverse.getValue().trim())
+                    : Math.max(0, itemData.dmxUniverse());
+            if (universe < 0 || universe > 32767) {
                 return;
             }
             NetworkManager.sendToServer( new ConfigureConfigurationCard(networkId, dmx, universe, autoIncrement.selected(), enableUniverse.selected(), enableAddress.selected()));
@@ -144,13 +148,15 @@ public class ConfigurationCardScreen extends Screen {
     }
 
     private void renderWindow(GuiGraphics guiGraphics){
-        int layoutHeight = 0;
+        int layoutHeight = this.imageHeight;
+        int drawWidth = this.imageWidth;
         if(layout != null) {
-            layoutHeight = layout.getHeight();
+            layoutHeight = Math.max(this.imageHeight, layout.getHeight() + 8);
+            drawWidth = Math.max(this.imageWidth, layout.getWidth() + 16);
         }
-        int relX = (this.width - this.imageWidth) / 2;
+        int relX = (this.width - drawWidth) / 2;
         int relY = (this.height - layoutHeight) / 2;
-        guiGraphics.blit(GUI, relX, relY, imageWidth, layoutHeight, 0, 0, this.imageWidth, this.imageHeight, 256,256);
+        guiGraphics.blit(GUI, relX, relY, drawWidth, layoutHeight, 0, 0, this.imageWidth, this.imageHeight, 256,256);
     }
 
     @Override
